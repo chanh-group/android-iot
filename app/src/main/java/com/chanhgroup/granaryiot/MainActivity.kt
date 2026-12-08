@@ -1,29 +1,45 @@
 package com.chanhgroup.granaryiot
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.chanhgroup.granaryiot.core.push.AlertNotificationHelper
 import com.chanhgroup.granaryiot.ui.alerts.AlertsScreen
 import com.chanhgroup.granaryiot.ui.alerts.AlertsViewModel
 import com.chanhgroup.granaryiot.ui.login.LoginScreen
@@ -32,25 +48,86 @@ import com.chanhgroup.granaryiot.ui.nodedetail.NodeDetailScreen
 import com.chanhgroup.granaryiot.ui.nodedetail.NodeDetailViewModel
 import com.chanhgroup.granaryiot.ui.nodes.NodesScreen
 import com.chanhgroup.granaryiot.ui.nodes.NodesViewModel
+import com.chanhgroup.granaryiot.ui.settings.SettingsScreen
 import com.chanhgroup.granaryiot.ui.theme.GranaryIoTTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private val pendingAlertDeepLink = mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (hasAlertDeepLink(intent)) {
+            pendingAlertDeepLink.value = true
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val container = AppContainer(applicationContext)
+        val container = AppContainer.getInstance(applicationContext)
+        if (hasAlertDeepLink(intent)) {
+            pendingAlertDeepLink.value = true
+        }
 
         setContent {
             GranaryIoTTheme {
                 val navController = rememberNavController()
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = backStackEntry?.destination?.route
-                val showBottomBar = currentRoute == "nodes" || currentRoute == "alerts"
+                val showBottomBar =
+                    currentRoute == "nodes" || currentRoute == "alerts" || currentRoute == "settings"
+                val lifecycleOwner = LocalLifecycleOwner.current
+                val appScope = rememberCoroutineScope()
+                var requestedNotificationPermission by remember { mutableStateOf(false) }
+
+                val permissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission(),
+                ) { }
+
+                val performLogout: suspend () -> Unit = {
+                    container.pushRegistrationManager.unregisterBeforeLogout()
+                    container.realtimeClient.disconnect()
+                    container.repository.logout()
+                    navController.navigate("login") {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+
+                DisposableEffect(lifecycleOwner, currentRoute) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        val authenticated = currentRoute != null && currentRoute != "login"
+                        when (event) {
+                            Lifecycle.Event.ON_START -> {
+                                if (authenticated && container.repository.hasSavedToken()) {
+                                    container.realtimeClient.connect()
+                                }
+                            }
+                            Lifecycle.Event.ON_STOP -> {
+                                container.realtimeClient.disconnect()
+                            }
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
 
                 LaunchedEffect(Unit) {
                     container.sessionExpired.collect {
                         container.realtimeClient.disconnect()
                         navController.navigate("login") {
                             popUpTo(0) { inclusive = true }
+                        }
+                    }
+                }
+
+                LaunchedEffect(pendingAlertDeepLink.value, currentRoute) {
+                    if (pendingAlertDeepLink.value && currentRoute != null && currentRoute != "login") {
+                        pendingAlertDeepLink.value = false
+                        navController.navigate("alerts") {
+                            popUpTo("nodes") { inclusive = false }
+                            launchSingleTop = true
                         }
                     }
                 }
@@ -85,6 +162,19 @@ class MainActivity : ComponentActivity() {
                                     icon = { Icon(Icons.Default.Warning, contentDescription = null) },
                                     label = { Text("Cảnh báo") },
                                 )
+                                NavigationBarItem(
+                                    selected = currentRoute == "settings",
+                                    onClick = {
+                                        if (currentRoute != "settings") {
+                                            navController.navigate("settings") {
+                                                popUpTo("nodes") { inclusive = false }
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    },
+                                    icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                    label = { Text("Cài đặt") },
+                                )
                             }
                         }
                     },
@@ -96,7 +186,26 @@ class MainActivity : ComponentActivity() {
                                 LoginScreen(
                                     viewModel = loginViewModel,
                                     onLoginSuccess = {
-                                        navController.navigate("nodes") {
+                                        appScope.launch {
+                                            container.pushRegistrationManager.syncCurrentToken()
+                                        }
+                                        if (!requestedNotificationPermission &&
+                                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            ContextCompat.checkSelfPermission(
+                                                this@MainActivity,
+                                                Manifest.permission.POST_NOTIFICATIONS,
+                                            ) != PackageManager.PERMISSION_GRANTED
+                                        ) {
+                                            requestedNotificationPermission = true
+                                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                        val nextRoute = if (pendingAlertDeepLink.value) {
+                                            pendingAlertDeepLink.value = false
+                                            "alerts"
+                                        } else {
+                                            "nodes"
+                                        }
+                                        navController.navigate(nextRoute) {
                                             popUpTo("login") { inclusive = true }
                                         }
                                     },
@@ -123,9 +232,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onLoggedOut = {
-                                        navController.navigate("login") {
-                                            popUpTo(0) { inclusive = true }
-                                        }
+                                        appScope.launch { performLogout() }
                                     },
                                 )
                             }
@@ -137,6 +244,14 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                                 AlertsScreen(viewModel = alertsViewModel)
+                            }
+                            composable("settings") {
+                                SettingsScreen(
+                                    session = container.sessionStorage.getSession(),
+                                    deviceId = container.sessionStorage.getOrCreateDeviceId(),
+                                    pushRegistrationManager = container.pushRegistrationManager,
+                                    onLogout = performLogout,
+                                )
                             }
                             composable(
                                 route = "node_detail/{nodeId}",
@@ -162,4 +277,8 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    private fun hasAlertDeepLink(intent: Intent?): Boolean =
+        intent?.hasExtra(AlertNotificationHelper.EXTRA_ALERT_ID) == true ||
+            intent?.hasExtra(AlertNotificationHelper.EXTRA_NODE_ID) == true
 }
