@@ -188,3 +188,67 @@ data class PushDeviceRegisterRequest(
 data class PushDeviceStatusResponse(
     val status: String,
 )
+
+@Serializable
+data class CreateNodeRequest(
+    val nodeId: String,
+    val name: String? = null,
+    val location: String? = null,
+)
+
+@Serializable
+data class UpdateNodeRequest(
+    val name: String? = null,
+    val location: String? = null,
+    val isActive: Boolean? = null,
+)
+
+@Serializable
+data class NodeItemDto(
+    val nodeId: String,
+    val name: String? = null,
+    val location: String? = null,
+    val isActive: Boolean,
+    val lastSeenAt: String? = null,
+)
+
+@Serializable
+data class NodeItemResponse(
+    val item: NodeItemDto,
+)
+
+@Serializable
+data class CreateUserRequest(
+    val username: String,
+    val password: String,
+)
+
+@Serializable
+data class CreateUserResponse(
+    val user: UserDto,
+)
+
+@Serializable
+data class NodeGrantSummaryDto(
+    val nodeId: String,
+    val permission: String,
+)
+
+@Serializable
+data class AppUserSummaryDto(
+    val id: String,
+    val username: String,
+    val isActive: Boolean,
+    val createdAt: String,
+    val permissions: List<NodeGrantSummaryDto> = emptyList(),
+)
+
+@Serializable
+data class UsersListResponse(
+    val items: List<AppUserSummaryDto>,
+)
+
+@Serializable
+data class GrantNodePermissionRequest(
+    val permission: String,
+)

@@ -3,8 +3,10 @@ package com.chanhgroup.granaryiot.data.repository
 import com.chanhgroup.granaryiot.core.storage.SessionStorage
 import com.chanhgroup.granaryiot.data.model.AlertDto
 import com.chanhgroup.granaryiot.data.model.AlertsPageResponse
+import com.chanhgroup.granaryiot.data.model.AppUserSummaryDto
 import com.chanhgroup.granaryiot.data.model.CommandDto
 import com.chanhgroup.granaryiot.data.model.FreshnessStatus
+import com.chanhgroup.granaryiot.data.model.NodeItemDto
 import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
 import com.chanhgroup.granaryiot.data.model.ReadingDto
 import com.chanhgroup.granaryiot.data.model.ReadingsPageResponse
@@ -40,6 +42,13 @@ interface GranaryRepository {
     suspend fun fetchCommandStatus(nodeId: String, commandId: String): CommandDto
     suspend fun registerPushDevice(deviceId: String, fcmToken: String)
     suspend fun unregisterPushDevice(deviceId: String)
+    suspend fun createNode(nodeId: String, name: String?, location: String?): NodeItemDto
+    suspend fun updateNode(nodeId: String, name: String?, location: String?, isActive: Boolean?): NodeItemDto
+    suspend fun fetchUsers(): List<AppUserSummaryDto>
+    suspend fun createUser(username: String, password: String): UserDto
+    suspend fun grantNodePermission(userId: String, nodeId: String, permission: String)
+    suspend fun revokeNodePermission(userId: String, nodeId: String)
+    suspend fun disableUser(userId: String)
 }
 
 class DefaultGranaryRepository(
@@ -108,6 +117,33 @@ class DefaultGranaryRepository(
 
     override suspend fun unregisterPushDevice(deviceId: String) {
         apiClient.unregisterPushDevice(deviceId)
+    }
+
+    override suspend fun createNode(nodeId: String, name: String?, location: String?): NodeItemDto =
+        apiClient.createNode(nodeId, name, location)
+
+    override suspend fun updateNode(
+        nodeId: String,
+        name: String?,
+        location: String?,
+        isActive: Boolean?,
+    ): NodeItemDto = apiClient.updateNode(nodeId, name, location, isActive)
+
+    override suspend fun fetchUsers(): List<AppUserSummaryDto> = apiClient.getUsers().items
+
+    override suspend fun createUser(username: String, password: String): UserDto =
+        apiClient.createUser(username, password)
+
+    override suspend fun grantNodePermission(userId: String, nodeId: String, permission: String) {
+        apiClient.grantNodePermission(userId, nodeId, permission)
+    }
+
+    override suspend fun revokeNodePermission(userId: String, nodeId: String) {
+        apiClient.revokeNodePermission(userId, nodeId)
+    }
+
+    override suspend fun disableUser(userId: String) {
+        apiClient.disableUser(userId)
     }
 }
 

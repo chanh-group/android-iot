@@ -5,9 +5,11 @@ import com.chanhgroup.granaryiot.core.network.WsConnectionState
 import com.chanhgroup.granaryiot.data.model.AlertDto
 import com.chanhgroup.granaryiot.data.model.AlertStatus
 import com.chanhgroup.granaryiot.data.model.AlertsPageResponse
+import com.chanhgroup.granaryiot.data.model.AppUserSummaryDto
 import com.chanhgroup.granaryiot.data.model.CommandDto
 import com.chanhgroup.granaryiot.data.model.CommandPublishStatus
 import com.chanhgroup.granaryiot.data.model.CommandResult
+import com.chanhgroup.granaryiot.data.model.NodeItemDto
 import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
 import com.chanhgroup.granaryiot.data.model.ReadingDto
 import com.chanhgroup.granaryiot.data.model.ReadingsPageResponse
@@ -84,6 +86,17 @@ open class FakeGranaryRepository : GranaryRepository {
 
     override suspend fun registerPushDevice(deviceId: String, fcmToken: String) {}
     override suspend fun unregisterPushDevice(deviceId: String) {}
+    override suspend fun createNode(nodeId: String, name: String?, location: String?) =
+        NodeItemDto(nodeId = nodeId, name = name, location = location, isActive = true)
+
+    override suspend fun updateNode(nodeId: String, name: String?, location: String?, isActive: Boolean?) =
+        NodeItemDto(nodeId = nodeId, name = name, location = location, isActive = isActive ?: true)
+
+    override suspend fun fetchUsers(): List<AppUserSummaryDto> = emptyList()
+    override suspend fun createUser(username: String, password: String) = UserDto("u-new", username, "user")
+    override suspend fun grantNodePermission(userId: String, nodeId: String, permission: String) {}
+    override suspend fun revokeNodePermission(userId: String, nodeId: String) {}
+    override suspend fun disableUser(userId: String) {}
 }
 
 class FakeRealtimeSource : RealtimeEventSource {

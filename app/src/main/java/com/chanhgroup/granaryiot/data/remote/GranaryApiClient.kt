@@ -6,10 +6,16 @@ import com.chanhgroup.granaryiot.data.model.AlertsPageResponse
 import com.chanhgroup.granaryiot.data.model.ApiErrorResponse
 import com.chanhgroup.granaryiot.data.model.CommandDto
 import com.chanhgroup.granaryiot.data.model.CommandResponse
+import com.chanhgroup.granaryiot.data.model.CreateNodeRequest
+import com.chanhgroup.granaryiot.data.model.CreateUserRequest
+import com.chanhgroup.granaryiot.data.model.CreateUserResponse
+import com.chanhgroup.granaryiot.data.model.GrantNodePermissionRequest
 import com.chanhgroup.granaryiot.data.model.LatestReadingResponse
 import com.chanhgroup.granaryiot.data.model.MeResponse
 import com.chanhgroup.granaryiot.data.model.NativeLoginRequest
 import com.chanhgroup.granaryiot.data.model.NativeLoginResponse
+import com.chanhgroup.granaryiot.data.model.NodeItemDto
+import com.chanhgroup.granaryiot.data.model.NodeItemResponse
 import com.chanhgroup.granaryiot.data.model.NodesListResponse
 import com.chanhgroup.granaryiot.data.model.PingCommandRequest
 import com.chanhgroup.granaryiot.data.model.PushDeviceRegisterRequest
@@ -17,6 +23,9 @@ import com.chanhgroup.granaryiot.data.model.PushDeviceStatusResponse
 import com.chanhgroup.granaryiot.data.model.ReadingDto
 import com.chanhgroup.granaryiot.data.model.ReadingsPageResponse
 import com.chanhgroup.granaryiot.data.model.StatusOkResponse
+import com.chanhgroup.granaryiot.data.model.UpdateNodeRequest
+import com.chanhgroup.granaryiot.data.model.UserDto
+import com.chanhgroup.granaryiot.data.model.UsersListResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -182,6 +191,101 @@ class GranaryApiClient(
         val request = Request.Builder()
             .url(url)
             .delete("".toRequestBody(null))
+            .header("Content-Type", "application/json")
+            .build()
+        return execute(request)
+    }
+
+    suspend fun createNode(nodeId: String, name: String?, location: String?): NodeItemDto {
+        val body = json.encodeToString(CreateNodeRequest(nodeId = nodeId, name = name, location = location))
+        val request = Request.Builder()
+            .url("${sessionStorage.getBaseUrl()}/api/nodes")
+            .post(body.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Content-Type", "application/json")
+            .build()
+        return execute<NodeItemResponse>(request).item
+    }
+
+    suspend fun updateNode(
+        nodeId: String,
+        name: String?,
+        location: String?,
+        isActive: Boolean?,
+    ): NodeItemDto {
+        val url = "${sessionStorage.getBaseUrl()}/api/nodes".toHttpUrl()
+            .newBuilder()
+            .addPathSegment(nodeId)
+            .build()
+        val body = json.encodeToString(UpdateNodeRequest(name = name, location = location, isActive = isActive))
+        val request = Request.Builder()
+            .url(url)
+            .patch(body.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Content-Type", "application/json")
+            .build()
+        return execute<NodeItemResponse>(request).item
+    }
+
+    suspend fun getUsers(): UsersListResponse {
+        val request = Request.Builder()
+            .url("${sessionStorage.getBaseUrl()}/api/users")
+            .get()
+            .build()
+        return execute(request)
+    }
+
+    suspend fun createUser(username: String, password: String): UserDto {
+        val body = json.encodeToString(CreateUserRequest(username = username, password = password))
+        val request = Request.Builder()
+            .url("${sessionStorage.getBaseUrl()}/api/users")
+            .post(body.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Content-Type", "application/json")
+            .build()
+        return execute<CreateUserResponse>(request).user
+    }
+
+    suspend fun grantNodePermission(userId: String, nodeId: String, permission: String): StatusOkResponse {
+        val url = "${sessionStorage.getBaseUrl()}/api/users".toHttpUrl()
+            .newBuilder()
+            .addPathSegment(userId)
+            .addPathSegment("nodes")
+            .addPathSegment(nodeId)
+            .addPathSegment("permission")
+            .build()
+        val body = json.encodeToString(GrantNodePermissionRequest(permission = permission))
+        val request = Request.Builder()
+            .url(url)
+            .post(body.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Content-Type", "application/json")
+            .build()
+        return execute(request)
+    }
+
+    suspend fun revokeNodePermission(userId: String, nodeId: String): StatusOkResponse {
+        val url = "${sessionStorage.getBaseUrl()}/api/users".toHttpUrl()
+            .newBuilder()
+            .addPathSegment(userId)
+            .addPathSegment("nodes")
+            .addPathSegment(nodeId)
+            .addPathSegment("permission")
+            .addPathSegment("revoke")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+            .header("Content-Type", "application/json")
+            .build()
+        return execute(request)
+    }
+
+    suspend fun disableUser(userId: String): StatusOkResponse {
+        val url = "${sessionStorage.getBaseUrl()}/api/users".toHttpUrl()
+            .newBuilder()
+            .addPathSegment(userId)
+            .addPathSegment("disable")
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
             .header("Content-Type", "application/json")
             .build()
         return execute(request)
