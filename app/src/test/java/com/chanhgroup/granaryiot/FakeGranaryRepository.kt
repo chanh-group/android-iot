@@ -1,0 +1,92 @@
+package com.chanhgroup.granaryiot
+
+import com.chanhgroup.granaryiot.core.network.RealtimeEventSource
+import com.chanhgroup.granaryiot.core.network.WsConnectionState
+import com.chanhgroup.granaryiot.data.model.AlertDto
+import com.chanhgroup.granaryiot.data.model.AlertStatus
+import com.chanhgroup.granaryiot.data.model.AlertsPageResponse
+import com.chanhgroup.granaryiot.data.model.CommandDto
+import com.chanhgroup.granaryiot.data.model.CommandPublishStatus
+import com.chanhgroup.granaryiot.data.model.CommandResult
+import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
+import com.chanhgroup.granaryiot.data.model.ReadingDto
+import com.chanhgroup.granaryiot.data.model.ReadingsPageResponse
+import com.chanhgroup.granaryiot.data.model.RealtimeEvent
+import com.chanhgroup.granaryiot.data.model.UserDto
+import com.chanhgroup.granaryiot.data.repository.GranaryRepository
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+
+open class FakeGranaryRepository : GranaryRepository {
+    override fun currentBaseUrl(): String = "http://10.0.2.2:3000"
+    override fun hasSavedToken(): Boolean = true
+    override suspend fun login(baseUrl: String, username: String, password: String) =
+        UserDto("u1", username, "user")
+
+    override suspend fun restoreSession(): UserDto? = UserDto("u1", "operator", "user")
+    override suspend fun logout() {}
+    override suspend fun fetchNodes(): List<NodeSummaryDto> = emptyList()
+
+    override suspend fun fetchNodeLatest(nodeId: String): ReadingDto = ReadingDto(
+        id = "1",
+        nodeId = nodeId,
+        temperature = 30.0,
+        humidity = 70.0,
+        gas = 500.0,
+        fan = 0,
+        buzzer = 0,
+        mode = "auto",
+        state = "NORMAL",
+        sensorOk = true,
+        rssi = -60.0,
+        uptime = 100.0,
+        receivedAt = "2026-12-08T10:00:00.000Z",
+    )
+
+    override suspend fun fetchNodeReadings(
+        nodeId: String,
+        fromUtc: String,
+        toUtc: String,
+        limit: Int,
+        cursor: String?,
+    ): ReadingsPageResponse = ReadingsPageResponse(emptyList(), null)
+
+    override suspend fun fetchAlerts(
+        nodeId: String?,
+        status: String?,
+        limit: Int,
+        cursor: String?,
+    ): AlertsPageResponse = AlertsPageResponse(emptyList(), null)
+
+    override suspend fun ackAlert(alertId: String): AlertDto = AlertDto(
+        id = alertId,
+        nodeId = "kho_A_01",
+        type = "humidity_high",
+        value = 84.0,
+        status = AlertStatus.ACK,
+        createdAt = "2026-12-08T10:00:00.000Z",
+        acknowledgedAt = "2026-12-08T10:01:00.000Z",
+        acknowledgedBy = "u1",
+    )
+
+    override suspend fun sendPingCommand(nodeId: String): CommandDto = CommandDto(
+        commandId = "cmd-1",
+        nodeId = nodeId,
+        type = "ping",
+        createdAt = "2026-12-08T10:00:00.000Z",
+        publishStatus = CommandPublishStatus.PUBLISHED,
+        result = CommandResult.PENDING,
+        ackDeadlineAt = "2026-12-08T10:00:30.000Z",
+    )
+
+    override suspend fun fetchCommandStatus(nodeId: String, commandId: String): CommandDto =
+        sendPingCommand(nodeId).copy(commandId = commandId, result = CommandResult.PONG)
+}
+
+class FakeRealtimeSource : RealtimeEventSource {
+    override val connectionState = MutableStateFlow(WsConnectionState.CONNECTED)
+    override val events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 16)
+    override val resyncSignals = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    override fun connect() {}
+    override fun disconnect() {}
+}
