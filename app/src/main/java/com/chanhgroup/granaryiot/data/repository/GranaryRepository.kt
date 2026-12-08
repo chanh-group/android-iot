@@ -1,9 +1,13 @@
 package com.chanhgroup.granaryiot.data.repository
 
 import com.chanhgroup.granaryiot.core.storage.SessionStorage
+import com.chanhgroup.granaryiot.data.model.AlertDto
+import com.chanhgroup.granaryiot.data.model.AlertsPageResponse
+import com.chanhgroup.granaryiot.data.model.CommandDto
 import com.chanhgroup.granaryiot.data.model.FreshnessStatus
 import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
 import com.chanhgroup.granaryiot.data.model.ReadingDto
+import com.chanhgroup.granaryiot.data.model.ReadingsPageResponse
 import com.chanhgroup.granaryiot.data.model.RealtimeReadingData
 import com.chanhgroup.granaryiot.data.model.UserDto
 import com.chanhgroup.granaryiot.data.remote.GranaryApiClient
@@ -15,6 +19,25 @@ interface GranaryRepository {
     suspend fun restoreSession(): UserDto?
     suspend fun logout()
     suspend fun fetchNodes(): List<NodeSummaryDto>
+    suspend fun fetchNodeLatest(nodeId: String): ReadingDto
+    suspend fun fetchNodeReadings(
+        nodeId: String,
+        fromUtc: String,
+        toUtc: String,
+        limit: Int = 200,
+        cursor: String? = null,
+    ): ReadingsPageResponse
+
+    suspend fun fetchAlerts(
+        nodeId: String? = null,
+        status: String? = null,
+        limit: Int = 30,
+        cursor: String? = null,
+    ): AlertsPageResponse
+
+    suspend fun ackAlert(alertId: String): AlertDto
+    suspend fun sendPingCommand(nodeId: String): CommandDto
+    suspend fun fetchCommandStatus(nodeId: String, commandId: String): CommandDto
 }
 
 class DefaultGranaryRepository(
@@ -52,6 +75,30 @@ class DefaultGranaryRepository(
     }
 
     override suspend fun fetchNodes(): List<NodeSummaryDto> = apiClient.getNodes().items
+
+    override suspend fun fetchNodeLatest(nodeId: String): ReadingDto = apiClient.getNodeLatest(nodeId)
+
+    override suspend fun fetchNodeReadings(
+        nodeId: String,
+        fromUtc: String,
+        toUtc: String,
+        limit: Int,
+        cursor: String?,
+    ): ReadingsPageResponse = apiClient.getNodeReadings(nodeId, fromUtc, toUtc, limit, cursor)
+
+    override suspend fun fetchAlerts(
+        nodeId: String?,
+        status: String?,
+        limit: Int,
+        cursor: String?,
+    ): AlertsPageResponse = apiClient.getAlerts(nodeId, status, limit, cursor)
+
+    override suspend fun ackAlert(alertId: String): AlertDto = apiClient.ackAlert(alertId)
+
+    override suspend fun sendPingCommand(nodeId: String): CommandDto = apiClient.sendPingCommand(nodeId)
+
+    override suspend fun fetchCommandStatus(nodeId: String, commandId: String): CommandDto =
+        apiClient.getCommandStatus(nodeId, commandId)
 }
 
 fun List<NodeSummaryDto>.applyRealtimeReading(reading: RealtimeReadingData): List<NodeSummaryDto> =
