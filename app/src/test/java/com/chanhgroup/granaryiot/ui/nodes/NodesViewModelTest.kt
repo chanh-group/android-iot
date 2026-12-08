@@ -1,17 +1,13 @@
 package com.chanhgroup.granaryiot.ui.nodes
 
-import com.chanhgroup.granaryiot.core.network.RealtimeEventSource
-import com.chanhgroup.granaryiot.core.network.WsConnectionState
+import com.chanhgroup.granaryiot.FakeGranaryRepository
+import com.chanhgroup.granaryiot.FakeRealtimeSource
 import com.chanhgroup.granaryiot.data.model.FreshnessStatus
 import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
 import com.chanhgroup.granaryiot.data.model.RealtimeEvent
 import com.chanhgroup.granaryiot.data.model.RealtimeReadingData
-import com.chanhgroup.granaryiot.data.model.UserDto
-import com.chanhgroup.granaryiot.data.repository.GranaryRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -39,14 +35,7 @@ class NodesViewModelTest {
     @Test
     fun `updates node metrics from realtime reading and resyncs on reconnect`() = runTest {
         var fetchCount = 0
-        val repo = object : GranaryRepository {
-            override fun currentBaseUrl() = "http://10.0.2.2:3000"
-            override fun hasSavedToken() = true
-            override suspend fun login(baseUrl: String, username: String, password: String) =
-                UserDto("u1", username, "user")
-
-            override suspend fun restoreSession() = UserDto("u1", "operator", "user")
-            override suspend fun logout() {}
+        val repo = object : FakeGranaryRepository() {
             override suspend fun fetchNodes(): List<NodeSummaryDto> {
                 fetchCount++
                 return listOf(
@@ -61,14 +50,7 @@ class NodesViewModelTest {
             }
         }
 
-        val fakeRealtime = object : RealtimeEventSource {
-            override val connectionState = MutableStateFlow(WsConnectionState.CONNECTED)
-            override val events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 8)
-            override val resyncSignals = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
-            override fun connect() {}
-            override fun disconnect() {}
-        }
-
+        val fakeRealtime = FakeRealtimeSource()
         val vm = NodesViewModel(repo, fakeRealtime)
         advanceUntilIdle()
         assertEquals(1, fetchCount)
