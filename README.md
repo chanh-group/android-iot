@@ -32,4 +32,8 @@ bun run mock-node -- --node kho_A_01
 2. Ở `backend-iot/.env`, cấu hình đủ cả `FCM_PROJECT_ID`, `FCM_TOKEN_ENCRYPTION_KEY` (32 bytes base64url) và Google ADC runtime credentials.
 3. Khi chưa đặt `google-services.json`, app vẫn build APK và chạy toàn bộ REST + WebSocket `/ws/native` bình thường.
 
+## Demo trên điện thoại thật qua mạng LAN / Hotspot
+- Bản **Debug** (`app/src/debug/res/xml/network_security_config.xml`) cho phép HTTP/WS tới IP LAN cục bộ (ví dụ `http://192.168.1.10:3000`); bản **Release** bắt buộc HTTPS/WSS.
+- Khi demo qua LAN, set `BACKEND_BIND_ADDRESS=<LAN_IP>` và `MQTT_BIND_ADDRESS=<LAN_IP>` trong `backend-iot/.env` (tránh mở `0.0.0.0` ở mạng công cộng) và nhập Server URL tương ứng ở màn hình Login trên app.
+
 > Không commit `.env`, `password_file`, `google-services.json` hoặc keystore lên Git.
