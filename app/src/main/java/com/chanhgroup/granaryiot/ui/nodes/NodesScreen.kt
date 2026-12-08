@@ -1,5 +1,6 @@
 package com.chanhgroup.granaryiot.ui.nodes
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,8 @@ import com.chanhgroup.granaryiot.ui.theme.GranarySlate
 fun NodesScreen(
     username: String,
     viewModel: NodesViewModel,
+    onNodeClick: (String) -> Unit,
+    onOpenAlerts: () -> Unit,
     onLoggedOut: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -87,7 +90,9 @@ fun NodesScreen(
             state.latestAlertBanner?.let { alert ->
                 Surface(
                     color = if (alert.status == "resolved") GranaryGreen.copy(alpha = 0.12f) else GranaryRed.copy(alpha = 0.12f),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenAlerts),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -145,7 +150,7 @@ fun NodesScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(state.nodes, key = { it.nodeId }) { node ->
-                            NodeCard(node = node)
+                            NodeCard(node = node, onClick = { onNodeClick(node.nodeId) })
                         }
                     }
                 }
@@ -155,9 +160,14 @@ fun NodesScreen(
 }
 
 @Composable
-private fun NodeCard(node: NodeSummaryDto) {
+private fun NodeCard(
+    node: NodeSummaryDto,
+    onClick: () -> Unit,
+) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
