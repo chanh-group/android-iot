@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.chanhgroup.granaryiot.core.time.TimeFormatter
 import com.chanhgroup.granaryiot.data.model.CommandDto
 import com.chanhgroup.granaryiot.data.model.CommandPublishStatus
 import com.chanhgroup.granaryiot.data.model.CommandResult
@@ -128,6 +129,11 @@ fun NodeDetailScreen(
                                 text = "DHT: ${if (latest.sensorOk) "OK" else "LỖI"} • RSSI: ${latest.rssi.toInt()} dBm • Uptime: ${latest.uptime.toInt()}s",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (latest.sensorOk) GranarySlate else GranaryRed,
+                            )
+                            Text(
+                                text = "Nhận lúc: ${TimeFormatter.formatLocal(latest.receivedAt)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GranarySlate,
                             )
                         }
                     }
@@ -264,7 +270,7 @@ private fun PingCommandCard(
                 )
                 cmd.respondedAt?.let {
                     Text(
-                        text = "Thời điểm pong: $it",
+                        text = "Thời điểm pong: ${TimeFormatter.formatLocal(it)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = GranarySlate,
                     )

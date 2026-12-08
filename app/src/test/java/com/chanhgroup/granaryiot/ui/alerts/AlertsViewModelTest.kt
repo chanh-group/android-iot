@@ -97,5 +97,10 @@ class AlertsViewModelTest {
         )
         advanceUntilIdle()
         assertEquals(3, fetchCalls)
+
+        vm.selectNodeFilter("kho_A_01")
+        advanceUntilIdle()
+        assertEquals("kho_A_01", vm.uiState.value.selectedNodeId)
+        assertEquals(4, fetchCalls)
     }
 }

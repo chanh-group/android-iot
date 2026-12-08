@@ -34,6 +34,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.chanhgroup.granaryiot.core.time.TimeFormatter
 import com.chanhgroup.granaryiot.data.model.AlertDto
 import com.chanhgroup.granaryiot.data.model.AlertStatus
 import com.chanhgroup.granaryiot.ui.theme.GranaryAmber
@@ -100,6 +102,29 @@ fun AlertsScreen(
                 }
             }
 
+            if (state.availableNodes.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = state.selectedNodeId == null,
+                        onClick = { viewModel.selectNodeFilter(null) },
+                        label = { Text("Mọi kho") },
+                    )
+                    state.availableNodes.forEach { node ->
+                        FilterChip(
+                            selected = state.selectedNodeId == node.nodeId,
+                            onClick = { viewModel.selectNodeFilter(node.nodeId) },
+                            label = { Text(node.name ?: node.nodeId) },
+                        )
+                    }
+                }
+            }
+
             state.errorMessage?.let { err ->
                 Text(
                     text = err,
@@ -121,25 +146,32 @@ fun AlertsScreen(
                     }
                 }
                 else -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    PullToRefreshBox(
+                        isRefreshing = state.refreshing,
+                        onRefresh = viewModel::refresh,
+                        modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(state.items, key = { it.id }) { alert ->
-                            AlertCard(
-                                alert = alert,
-                                acking = alert.id in state.ackingAlertIds,
-                                onAck = { viewModel.ackAlert(alert.id) },
-                            )
-                        }
-                        if (state.nextCursor != null) {
-                            item {
-                                OutlinedButton(
-                                    onClick = viewModel::loadMore,
-                                    enabled = !state.loadingMore,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(if (state.loadingMore) "Đang tải..." else "Tải thêm cảnh báo")
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(state.items, key = { it.id }) { alert ->
+                                AlertCard(
+                                    alert = alert,
+                                    acking = alert.id in state.ackingAlertIds,
+                                    onAck = { viewModel.ackAlert(alert.id) },
+                                )
+                            }
+                            if (state.nextCursor != null) {
+                                item {
+                                    OutlinedButton(
+                                        onClick = viewModel::loadMore,
+                                        enabled = !state.loadingMore,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(if (state.loadingMore) "Đang tải..." else "Tải thêm cảnh báo")
+                                    }
                                 }
                             }
                         }
@@ -200,20 +232,20 @@ private fun AlertCard(
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Tạo lúc: ${alert.createdAt}",
+                text = "Tạo lúc: ${TimeFormatter.formatLocal(alert.createdAt)} (${TimeFormatter.formatRelative(alert.createdAt)})",
                 style = MaterialTheme.typography.labelSmall,
                 color = GranarySlate,
             )
             alert.acknowledgedAt?.let {
                 Text(
-                    text = "ACK lúc: $it",
+                    text = "ACK lúc: ${TimeFormatter.formatLocal(it)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = GranarySlate,
                 )
             }
             alert.resolvedAt?.let {
                 Text(
-                    text = "Hồi phục lúc: $it",
+                    text = "Hồi phục lúc: ${TimeFormatter.formatLocal(it)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = GranaryGreen,
                 )

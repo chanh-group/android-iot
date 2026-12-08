@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chanhgroup.granaryiot.core.network.WsConnectionState
+import com.chanhgroup.granaryiot.core.time.TimeFormatter
 import com.chanhgroup.granaryiot.data.model.FreshnessStatus
 import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
 import com.chanhgroup.granaryiot.ui.theme.GranaryAmber
@@ -145,12 +147,19 @@ fun NodesScreen(
                     }
                 }
                 else -> {
-                    LazyColumn(
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    PullToRefreshBox(
+                        isRefreshing = state.refreshing,
+                        onRefresh = viewModel::refresh,
+                        modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(state.nodes, key = { it.nodeId }) { node ->
-                            NodeCard(node = node, onClick = { onNodeClick(node.nodeId) })
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(state.nodes, key = { it.nodeId }) { node ->
+                                NodeCard(node = node, onClick = { onNodeClick(node.nodeId) })
+                            }
                         }
                     }
                 }
@@ -234,6 +243,12 @@ private fun NodeCard(
                         color = if (latest.state == "ALARM") GranaryRed else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Cập nhật: ${TimeFormatter.formatRelative(latest.receivedAt)} (${TimeFormatter.formatLocal(latest.receivedAt)})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GranarySlate,
+                )
             }
         }
     }

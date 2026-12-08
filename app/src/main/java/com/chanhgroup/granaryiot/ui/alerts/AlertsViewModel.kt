@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.chanhgroup.granaryiot.core.network.RealtimeEventSource
 import com.chanhgroup.granaryiot.data.model.AlertDto
+import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
 import com.chanhgroup.granaryiot.data.model.RealtimeEvent
 import com.chanhgroup.granaryiot.data.remote.ApiException
 import com.chanhgroup.granaryiot.data.repository.GranaryRepository
@@ -22,9 +23,12 @@ enum class AlertFilterStatus(val label: String, val queryValue: String?) {
 
 data class AlertsUiState(
     val loading: Boolean = true,
+    val refreshing: Boolean = false,
     val loadingMore: Boolean = false,
     val ackingAlertIds: Set<String> = emptySet(),
     val selectedStatus: AlertFilterStatus = AlertFilterStatus.ALL,
+    val selectedNodeId: String? = null,
+    val availableNodes: List<NodeSummaryDto> = emptyList(),
     val items: List<AlertDto> = emptyList(),
     val nextCursor: String? = null,
     val snackbarMessage: String? = null,
@@ -41,7 +45,15 @@ class AlertsViewModel(
 
     init {
         observeRealtime()
+        loadNodesForFilter()
         loadAlerts(initial = true)
+    }
+
+    private fun loadNodesForFilter() {
+        viewModelScope.launch {
+            runCatching { repository.fetchNodes() }
+                .onSuccess { nodes -> _uiState.update { it.copy(availableNodes = nodes) } }
+        }
     }
 
     private fun observeRealtime() {
@@ -64,6 +76,11 @@ class AlertsViewModel(
         loadAlerts(initial = true)
     }
 
+    fun selectNodeFilter(nodeId: String?) {
+        _uiState.update { it.copy(selectedNodeId = nodeId) }
+        loadAlerts(initial = true)
+    }
+
     fun refresh() {
         loadAlerts(initial = false)
     }
@@ -76,10 +93,11 @@ class AlertsViewModel(
         val cursor = _uiState.value.nextCursor ?: return
         if (_uiState.value.loadingMore) return
         val statusQuery = _uiState.value.selectedStatus.queryValue
+        val nodeIdQuery = _uiState.value.selectedNodeId
         viewModelScope.launch {
             _uiState.update { it.copy(loadingMore = true) }
             runCatching {
-                repository.fetchAlerts(status = statusQuery, limit = 30, cursor = cursor)
+                repository.fetchAlerts(nodeId = nodeIdQuery, status = statusQuery, limit = 30, cursor = cursor)
             }.onSuccess { page ->
                 _uiState.update { state ->
                     state.copy(
@@ -130,15 +148,21 @@ class AlertsViewModel(
 
     private fun loadAlerts(initial: Boolean) {
         val statusQuery = _uiState.value.selectedStatus.queryValue
+        val nodeIdQuery = _uiState.value.selectedNodeId
         viewModelScope.launch {
             _uiState.update {
-                it.copy(loading = initial && it.items.isEmpty(), errorMessage = null)
+                it.copy(
+                    loading = initial && it.items.isEmpty(),
+                    refreshing = !initial,
+                    errorMessage = null,
+                )
             }
-            runCatching { repository.fetchAlerts(status = statusQuery, limit = 30) }
+            runCatching { repository.fetchAlerts(nodeId = nodeIdQuery, status = statusQuery, limit = 30) }
                 .onSuccess { page ->
                     _uiState.update {
                         it.copy(
                             loading = false,
+                            refreshing = false,
                             items = page.items,
                             nextCursor = page.nextCursor,
                         )
@@ -148,6 +172,7 @@ class AlertsViewModel(
                     _uiState.update {
                         it.copy(
                             loading = false,
+                            refreshing = false,
                             errorMessage = "Không tải được danh sách cảnh báo.",
                         )
                     }
