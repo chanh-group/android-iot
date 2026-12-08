@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.chanhgroup.granaryiot.BuildConfig
+import java.util.UUID
 
 data class StoredSession(
     val baseUrl: String,
@@ -18,6 +19,7 @@ interface SessionStorage {
     fun getBaseUrl(): String
     fun setBaseUrl(url: String)
     fun getToken(): String?
+    fun getOrCreateDeviceId(): String
     fun getSession(): StoredSession
     fun saveAuth(token: String, userId: String, username: String, role: String)
     fun clearAuth()
@@ -45,6 +47,15 @@ class EncryptedSessionStorage(context: Context) : SessionStorage {
     }
 
     override fun getToken(): String? = prefs.getString(KEY_TOKEN, null)
+
+    @Synchronized
+    override fun getOrCreateDeviceId(): String {
+        val existing = prefs.getString(KEY_DEVICE_ID, null)
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_DEVICE_ID, created).apply()
+        return created
+    }
 
     override fun getSession(): StoredSession = StoredSession(
         baseUrl = getBaseUrl(),
@@ -79,6 +90,7 @@ class EncryptedSessionStorage(context: Context) : SessionStorage {
         private const val KEY_USER_ID = "user_id"
         private const val KEY_USERNAME = "username"
         private const val KEY_ROLE = "user_role"
+        private const val KEY_DEVICE_ID = "push_device_id"
 
         fun normalizeBaseUrl(raw: String?): String {
             val trimmed = raw?.trim()?.trimEnd('/').orEmpty()

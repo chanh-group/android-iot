@@ -177,3 +177,14 @@ data class CommandDto(
 data class CommandResponse(
     val command: CommandDto,
 )
+
+@Serializable
+data class PushDeviceRegisterRequest(
+    @SerialName("device_id") val deviceId: String,
+    val token: String,
+)
+
+@Serializable
+data class PushDeviceStatusResponse(
+    val status: String,
+)
