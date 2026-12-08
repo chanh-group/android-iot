@@ -1,0 +1,32 @@
+# Android / Gradle
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/app/build
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Secrets & signing
+*.jks
+*.keystore
+keystore.properties
+app/google-services.json
+.env
+.env.*
+
+# Local tools
+tools/local-dev/node_modules
+tools/local-dev/bun.lock

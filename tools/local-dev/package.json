@@ -1,0 +1,12 @@
+{
+  "name": "android-iot-local-dev",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "mock-node": "bun run mock-node.ts",
+    "smoke-e2e": "bun run smoke-e2e.ts"
+  },
+  "dependencies": {
+    "mqtt": "^5.17.0"
+  }
+}

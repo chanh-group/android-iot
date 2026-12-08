@@ -1,0 +1,14 @@
+services:
+  mosquitto:
+    networks:
+      - backend
+      - host_access
+
+  backend:
+    networks:
+      - backend
+      - host_access
+
+networks:
+  host_access:
+    driver: bridge
