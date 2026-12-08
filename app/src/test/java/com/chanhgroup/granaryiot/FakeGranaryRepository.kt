@@ -81,6 +81,9 @@ open class FakeGranaryRepository : GranaryRepository {
 
     override suspend fun fetchCommandStatus(nodeId: String, commandId: String): CommandDto =
         sendPingCommand(nodeId).copy(commandId = commandId, result = CommandResult.PONG)
+
+    override suspend fun registerPushDevice(deviceId: String, fcmToken: String) {}
+    override suspend fun unregisterPushDevice(deviceId: String) {}
 }
 
 class FakeRealtimeSource : RealtimeEventSource {
