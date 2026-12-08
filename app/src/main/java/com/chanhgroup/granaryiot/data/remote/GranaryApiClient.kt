@@ -12,6 +12,8 @@ import com.chanhgroup.granaryiot.data.model.NativeLoginRequest
 import com.chanhgroup.granaryiot.data.model.NativeLoginResponse
 import com.chanhgroup.granaryiot.data.model.NodesListResponse
 import com.chanhgroup.granaryiot.data.model.PingCommandRequest
+import com.chanhgroup.granaryiot.data.model.PushDeviceRegisterRequest
+import com.chanhgroup.granaryiot.data.model.PushDeviceStatusResponse
 import com.chanhgroup.granaryiot.data.model.ReadingDto
 import com.chanhgroup.granaryiot.data.model.ReadingsPageResponse
 import com.chanhgroup.granaryiot.data.model.StatusOkResponse
@@ -160,6 +162,29 @@ class GranaryApiClient(
             .addPathSegment(commandId)
             .build()
         return execute<CommandResponse>(Request.Builder().url(url).get().build()).command
+    }
+
+    suspend fun registerPushDevice(deviceId: String, fcmToken: String): PushDeviceStatusResponse {
+        val body = json.encodeToString(PushDeviceRegisterRequest(deviceId = deviceId, token = fcmToken))
+        val request = Request.Builder()
+            .url("${sessionStorage.getBaseUrl()}/api/push/devices")
+            .post(body.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Content-Type", "application/json")
+            .build()
+        return execute(request)
+    }
+
+    suspend fun unregisterPushDevice(deviceId: String): PushDeviceStatusResponse {
+        val url = "${sessionStorage.getBaseUrl()}/api/push/devices".toHttpUrl()
+            .newBuilder()
+            .addPathSegment(deviceId)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .delete("".toRequestBody(null))
+            .header("Content-Type", "application/json")
+            .build()
+        return execute(request)
     }
 
     private suspend inline fun <reified T> execute(request: Request): T = withContext(Dispatchers.IO) {

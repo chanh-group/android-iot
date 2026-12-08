@@ -27,4 +27,9 @@ bun run smoke-e2e
 bun run mock-node -- --node kho_A_01
 ```
 
+## Cấu hình FCM Push Notification (tùy chọn khi test đẩy nền)
+1. Tải `google-services.json` từ Firebase Console cho `applicationId = "com.chanhgroup.granaryiot"` và đặt vào `app/google-services.json` (file đã được `.gitignore`, **không commit**).
+2. Ở `backend-iot/.env`, cấu hình đủ cả `FCM_PROJECT_ID`, `FCM_TOKEN_ENCRYPTION_KEY` (32 bytes base64url) và Google ADC runtime credentials.
+3. Khi chưa đặt `google-services.json`, app vẫn build APK và chạy toàn bộ REST + WebSocket `/ws/native` bình thường.
+
 > Không commit `.env`, `password_file`, `google-services.json` hoặc keystore lên Git.

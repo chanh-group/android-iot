@@ -38,6 +38,8 @@ interface GranaryRepository {
     suspend fun ackAlert(alertId: String): AlertDto
     suspend fun sendPingCommand(nodeId: String): CommandDto
     suspend fun fetchCommandStatus(nodeId: String, commandId: String): CommandDto
+    suspend fun registerPushDevice(deviceId: String, fcmToken: String)
+    suspend fun unregisterPushDevice(deviceId: String)
 }
 
 class DefaultGranaryRepository(
@@ -99,6 +101,14 @@ class DefaultGranaryRepository(
 
     override suspend fun fetchCommandStatus(nodeId: String, commandId: String): CommandDto =
         apiClient.getCommandStatus(nodeId, commandId)
+
+    override suspend fun registerPushDevice(deviceId: String, fcmToken: String) {
+        apiClient.registerPushDevice(deviceId, fcmToken)
+    }
+
+    override suspend fun unregisterPushDevice(deviceId: String) {
+        apiClient.unregisterPushDevice(deviceId)
+    }
 }
 
 fun List<NodeSummaryDto>.applyRealtimeReading(reading: RealtimeReadingData): List<NodeSummaryDto> =
