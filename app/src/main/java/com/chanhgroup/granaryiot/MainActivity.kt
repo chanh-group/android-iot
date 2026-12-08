@@ -40,6 +40,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.chanhgroup.granaryiot.core.push.AlertNotificationHelper
+import com.chanhgroup.granaryiot.ui.admin.AdminScreen
+import com.chanhgroup.granaryiot.ui.admin.AdminViewModel
 import com.chanhgroup.granaryiot.ui.alerts.AlertsScreen
 import com.chanhgroup.granaryiot.ui.alerts.AlertsViewModel
 import com.chanhgroup.granaryiot.ui.login.LoginScreen
@@ -250,7 +252,19 @@ class MainActivity : ComponentActivity() {
                                     session = container.sessionStorage.getSession(),
                                     deviceId = container.sessionStorage.getOrCreateDeviceId(),
                                     pushRegistrationManager = container.pushRegistrationManager,
+                                    onOpenAdmin = {
+                                        navController.navigate("admin")
+                                    },
                                     onLogout = performLogout,
+                                )
+                            }
+                            composable("admin") {
+                                val adminViewModel = remember {
+                                    AdminViewModel(repository = container.repository)
+                                }
+                                AdminScreen(
+                                    viewModel = adminViewModel,
+                                    onBack = { navController.popBackStack() },
                                 )
                             }
                             composable(
