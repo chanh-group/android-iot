@@ -81,7 +81,12 @@ android-iot/
 
 # Build file Debug APK (app/build/outputs/apk/debug/app-debug.apk)
 .\gradlew.bat assembleDebug
+
+# Build file Release APK có R8 minify (app/build/outputs/apk/release/app-release-unsigned.apk)
+.\gradlew.bat assembleRelease
 ```
+
+CI tự động qua GitHub Actions (`.github/workflows/android-ci.yml`) chạy `testDebugUnitTest` và `assembleDebug` trên mỗi Pull Request.
 
 ---
 
@@ -101,6 +106,9 @@ bun run smoke-e2e
 
 # 3. Chạy mock ESP32 node giả lập liên tục (chu kỳ 10s + phản hồi ping/pong)
 bun run mock-node -- --node kho_A_01
+
+# Hoặc chạy chế độ dao động sóng mượt để test biểu đồ lịch sử
+bun run mock-node -- --node kho_A_01 --scenario wave
 ```
 
 ### Kết nối từ Emulator vs Điện thoại thật (LAN / Hotspot)
