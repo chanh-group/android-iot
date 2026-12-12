@@ -33,8 +33,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,6 +52,8 @@ import com.chanhgroup.granaryiot.ui.theme.GranaryAmber
 import com.chanhgroup.granaryiot.ui.theme.GranaryGreen
 import com.chanhgroup.granaryiot.ui.theme.GranaryRed
 import com.chanhgroup.granaryiot.ui.theme.GranarySlate
+import kotlinx.coroutines.delay
+import java.time.Instant
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,6 +65,14 @@ fun NodesScreen(
     onLoggedOut: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
+    var nowInstant by remember { mutableStateOf(Instant.now()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(10_000L)
+            nowInstant = Instant.now()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -158,7 +172,11 @@ fun NodesScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(state.nodes, key = { it.nodeId }) { node ->
-                                NodeCard(node = node, onClick = { onNodeClick(node.nodeId) })
+                                NodeCard(
+                                    node = node,
+                                    now = nowInstant,
+                                    onClick = { onNodeClick(node.nodeId) },
+                                )
                             }
                         }
                     }
@@ -171,6 +189,7 @@ fun NodesScreen(
 @Composable
 private fun NodeCard(
     node: NodeSummaryDto,
+    now: Instant,
     onClick: () -> Unit,
 ) {
     Card(
@@ -245,7 +264,7 @@ private fun NodeCard(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Cập nhật: ${TimeFormatter.formatRelative(latest.receivedAt)} (${TimeFormatter.formatLocal(latest.receivedAt)})",
+                    text = "Cập nhật: ${TimeFormatter.formatRelative(latest.receivedAt, now)} (${TimeFormatter.formatLocal(latest.receivedAt)})",
                     style = MaterialTheme.typography.labelSmall,
                     color = GranarySlate,
                 )

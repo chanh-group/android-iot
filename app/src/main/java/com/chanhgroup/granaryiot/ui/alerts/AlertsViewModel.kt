@@ -38,9 +38,10 @@ data class AlertsUiState(
 class AlertsViewModel(
     private val repository: GranaryRepository,
     private val realtimeClient: RealtimeEventSource,
+    initialNodeId: String? = null,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AlertsUiState())
+    private val _uiState = MutableStateFlow(AlertsUiState(selectedNodeId = initialNodeId))
     val uiState: StateFlow<AlertsUiState> = _uiState.asStateFlow()
 
     init {

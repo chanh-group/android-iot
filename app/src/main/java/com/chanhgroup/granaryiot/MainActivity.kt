@@ -77,8 +77,9 @@ class MainActivity : ComponentActivity() {
                 val navController = rememberNavController()
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val currentRoute = backStackEntry?.destination?.route
+                val isAlertsRoute = currentRoute?.startsWith("alerts") == true
                 val showBottomBar =
-                    currentRoute == "nodes" || currentRoute == "alerts" || currentRoute == "settings"
+                    currentRoute == "nodes" || isAlertsRoute || currentRoute == "settings"
                 val lifecycleOwner = LocalLifecycleOwner.current
                 val appScope = rememberCoroutineScope()
                 var requestedNotificationPermission by remember { mutableStateOf(false) }
@@ -152,9 +153,9 @@ class MainActivity : ComponentActivity() {
                                     label = { Text("Kho") },
                                 )
                                 NavigationBarItem(
-                                    selected = currentRoute == "alerts",
+                                    selected = isAlertsRoute,
                                     onClick = {
-                                        if (currentRoute != "alerts") {
+                                        if (!isAlertsRoute) {
                                             navController.navigate("alerts") {
                                                 popUpTo("nodes") { inclusive = false }
                                                 launchSingleTop = true
@@ -238,11 +239,23 @@ class MainActivity : ComponentActivity() {
                                     },
                                 )
                             }
-                            composable("alerts") {
-                                val alertsViewModel = remember {
+                            composable(
+                                route = "alerts?nodeId={nodeId}",
+                                arguments = listOf(
+                                    navArgument("nodeId") {
+                                        type = NavType.StringType
+                                        nullable = true
+                                        defaultValue = null
+                                    },
+                                ),
+                            ) { entry ->
+                                val rawNodeId = entry.arguments?.getString("nodeId")
+                                val initialNodeId = rawNodeId?.let(Uri::decode)
+                                val alertsViewModel = remember(initialNodeId) {
                                     AlertsViewModel(
                                         repository = container.repository,
                                         realtimeClient = container.realtimeClient,
+                                        initialNodeId = initialNodeId,
                                     )
                                 }
                                 AlertsScreen(viewModel = alertsViewModel)
@@ -282,6 +295,12 @@ class MainActivity : ComponentActivity() {
                                 }
                                 NodeDetailScreen(
                                     viewModel = detailViewModel,
+                                    onViewNodeAlerts = { targetNodeId ->
+                                        navController.navigate("alerts?nodeId=${Uri.encode(targetNodeId)}") {
+                                            popUpTo("nodes") { inclusive = false }
+                                            launchSingleTop = true
+                                        }
+                                    },
                                     onBack = { navController.popBackStack() },
                                 )
                             }

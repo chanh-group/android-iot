@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 open class FakeGranaryRepository : GranaryRepository {
     override fun currentBaseUrl(): String = "http://10.0.2.2:3000"
+    override fun recentBaseUrls(): List<String> = listOf("http://10.0.2.2:3000")
     override fun hasSavedToken(): Boolean = true
     override suspend fun login(baseUrl: String, username: String, password: String) =
         UserDto("u1", username, "user")

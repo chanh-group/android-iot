@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.NetworkPing
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,6 +51,7 @@ import com.chanhgroup.granaryiot.ui.theme.GranarySlate
 @Composable
 fun NodeDetailScreen(
     viewModel: NodeDetailViewModel,
+    onViewNodeAlerts: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -196,6 +198,16 @@ fun NodeDetailScreen(
                     pingError = state.pingError,
                     onSendPing = viewModel::sendPing,
                 )
+            }
+
+            item {
+                OutlinedButton(
+                    onClick = { onViewNodeAlerts(state.nodeId) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.Warning, contentDescription = null)
+                    Text("  Xem cảnh báo của kho ${state.nodeId}")
+                }
             }
         }
     }

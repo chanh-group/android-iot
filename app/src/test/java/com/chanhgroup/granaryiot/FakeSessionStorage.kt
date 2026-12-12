@@ -10,11 +10,17 @@ class FakeSessionStorage(
     private var username: String? = null,
     private var role: String? = null,
     private var deviceId: String = "test-device-uuid-1",
+    private val recentUrls: MutableList<String> = mutableListOf(baseUrl),
 ) : SessionStorage {
     override fun getBaseUrl(): String = baseUrl
     override fun setBaseUrl(url: String) {
-        baseUrl = url.trim().trimEnd('/')
+        val clean = url.trim().trimEnd('/')
+        baseUrl = clean
+        recentUrls.remove(clean)
+        recentUrls.add(0, clean)
     }
+
+    override fun getRecentBaseUrls(): List<String> = recentUrls.toList()
 
     override fun getToken(): String? = token
     override fun getOrCreateDeviceId(): String = deviceId

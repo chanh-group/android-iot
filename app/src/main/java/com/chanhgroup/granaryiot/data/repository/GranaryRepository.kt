@@ -16,6 +16,7 @@ import com.chanhgroup.granaryiot.data.remote.GranaryApiClient
 
 interface GranaryRepository {
     fun currentBaseUrl(): String
+    fun recentBaseUrls(): List<String>
     fun hasSavedToken(): Boolean
     suspend fun login(baseUrl: String, username: String, password: String): UserDto
     suspend fun restoreSession(): UserDto?
@@ -57,6 +58,8 @@ class DefaultGranaryRepository(
 ) : GranaryRepository {
 
     override fun currentBaseUrl(): String = sessionStorage.getBaseUrl()
+
+    override fun recentBaseUrls(): List<String> = sessionStorage.getRecentBaseUrls()
 
     override fun hasSavedToken(): Boolean = !sessionStorage.getToken().isNullOrBlank()
 

@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 
 data class LoginUiState(
     val serverUrl: String = "",
+    val recentServerUrls: List<String> = emptyList(),
     val username: String = "",
     val password: String = "",
     val checkingSession: Boolean = true,
@@ -26,7 +27,10 @@ class LoginViewModel(
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        LoginUiState(serverUrl = repository.currentBaseUrl()),
+        LoginUiState(
+            serverUrl = repository.currentBaseUrl(),
+            recentServerUrls = repository.recentBaseUrls(),
+        ),
     )
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
@@ -82,7 +86,12 @@ class LoginViewModel(
             runCatching { repository.login(baseUrl, username, password) }
                 .onSuccess { user ->
                     _uiState.update {
-                        it.copy(loading = false, password = "", loggedInUser = user)
+                        it.copy(
+                            loading = false,
+                            password = "",
+                            recentServerUrls = repository.recentBaseUrls(),
+                            loggedInUser = user,
+                        )
                     }
                 }
                 .onFailure { error ->

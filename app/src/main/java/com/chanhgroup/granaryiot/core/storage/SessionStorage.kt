@@ -18,6 +18,7 @@ data class StoredSession(
 interface SessionStorage {
     fun getBaseUrl(): String
     fun setBaseUrl(url: String)
+    fun getRecentBaseUrls(): List<String>
     fun getToken(): String?
     fun getOrCreateDeviceId(): String
     fun getSession(): StoredSession
@@ -43,7 +44,18 @@ class EncryptedSessionStorage(context: Context) : SessionStorage {
         normalizeBaseUrl(prefs.getString(KEY_BASE_URL, BuildConfig.DEFAULT_BASE_URL))
 
     override fun setBaseUrl(url: String) {
-        prefs.edit().putString(KEY_BASE_URL, normalizeBaseUrl(url)).apply()
+        val normalized = normalizeBaseUrl(url)
+        val updated = mergeRecentUrls(normalized, getRecentBaseUrls())
+        prefs.edit()
+            .putString(KEY_BASE_URL, normalized)
+            .putString(KEY_RECENT_URLS, updated.joinToString(URL_SEPARATOR))
+            .apply()
+    }
+
+    override fun getRecentBaseUrls(): List<String> {
+        val raw = prefs.getString(KEY_RECENT_URLS, null).orEmpty()
+        val parsed = raw.split(URL_SEPARATOR).map { it.trim() }.filter { it.isNotEmpty() }
+        return mergeRecentUrls(getBaseUrl(), parsed)
     }
 
     override fun getToken(): String? = prefs.getString(KEY_TOKEN, null)
@@ -91,10 +103,18 @@ class EncryptedSessionStorage(context: Context) : SessionStorage {
         private const val KEY_USERNAME = "username"
         private const val KEY_ROLE = "user_role"
         private const val KEY_DEVICE_ID = "push_device_id"
+        private const val KEY_RECENT_URLS = "recent_base_urls"
+        private const val URL_SEPARATOR = "|"
+        private const val MAX_RECENT_URLS = 5
 
         fun normalizeBaseUrl(raw: String?): String {
             val trimmed = raw?.trim()?.trimEnd('/').orEmpty()
             return trimmed.ifEmpty { BuildConfig.DEFAULT_BASE_URL }
         }
+
+        fun mergeRecentUrls(latest: String, existing: List<String>): List<String> =
+            (listOf(normalizeBaseUrl(latest)) + existing.map(::normalizeBaseUrl) + listOf(BuildConfig.DEFAULT_BASE_URL))
+                .distinct()
+                .take(MAX_RECENT_URLS)
     }
 }
