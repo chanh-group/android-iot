@@ -89,4 +89,30 @@ class AdminViewModelAndApiTest {
         assertEquals(1, vm.uiState.value.users.size)
         assertEquals("staff1", vm.uiState.value.users.first().username)
     }
+
+    @Test
+    fun `maps 409 conflict when creating duplicate node and tests update, revoke, disable APIs`() = runTest {
+        val repo = object : FakeGranaryRepository() {
+            override suspend fun createNode(nodeId: String, name: String?, location: String?) =
+                throw ApiException(409, "conflict")
+        }
+        val vm = AdminViewModel(repo)
+        advanceUntilIdle()
+        vm.createNode("kho_A_01", "Kho 1", "Tang 1")
+        advanceUntilIdle()
+        assertEquals("Mã kho kho_A_01 đã tồn tại.", vm.uiState.value.snackbarMessage)
+
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"item":{"nodeId":"kho_A_01","name":"Kho 1 Updated","location":"Tang 1","isActive":false,"lastSeenAt":null}}""",
+            ),
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"ok"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"ok"}"""))
+
+        val updated = apiClient.updateNode("kho_A_01", "Kho 1 Updated", "Tang 1", false)
+        assertEquals(false, updated.isActive)
+        assertEquals("ok", apiClient.revokeNodePermission("u1", "kho_A_01").status)
+        assertEquals("ok", apiClient.disableUser("u1").status)
+    }
 }

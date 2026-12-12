@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-type Scenario = "normal" | "humid_high" | "humid_recover" | "sensor_err";
+type Scenario = "normal" | "humid_high" | "humid_recover" | "sensor_err" | "wave";
 
 const loadBackendEnv = (): Record<string, string> => {
   const envPath = resolve(import.meta.dir, "../../../backend-iot/.env");
@@ -92,6 +92,25 @@ const buildTelemetry = () => {
         rssi: -63,
         uptime,
       };
+    case "wave": {
+      const phase = uptime / 25;
+      const temp = Number((31.5 + Math.sin(phase) * 3.0).toFixed(1));
+      const hum = Number((75.0 + Math.cos(phase) * 8.0).toFixed(1));
+      const gas = Math.round(700 + Math.sin(phase * 0.7) * 180);
+      return {
+        node_id: nodeId,
+        temperature: temp,
+        humidity: hum,
+        gas,
+        fan: hum > 80 ? 1 : 0,
+        buzzer: 0,
+        mode: "auto",
+        state: hum > 80 ? "WARNING" : "NORMAL",
+        sensor_ok: true,
+        rssi: -59,
+        uptime,
+      };
+    }
     default:
       return {
         node_id: nodeId,
@@ -154,7 +173,7 @@ const timer = setInterval(publishTelemetry, 10_000);
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (line: string) => {
   const next = line.trim() as Scenario;
-  if (["normal", "humid_high", "humid_recover", "sensor_err"].includes(next)) {
+  if (["normal", "humid_high", "humid_recover", "sensor_err", "wave"].includes(next)) {
     scenario = next;
     console.log(`[${nodeId}] Scenario switched to ${scenario}`);
     publishTelemetry();
