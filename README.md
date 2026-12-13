@@ -11,12 +11,14 @@
   - Lưu token mã hóa AES256-GCM bằng `EncryptedSharedPreferences` (`Android Keystore`); tự động gỡ `Origin`/`Cookie`, gắn `Content-Type: application/json` cho mọi mutation và xử lý `401` tự động quay về màn hình đăng nhập.
   - Cấu hình linh hoạt **Server URL** ngay trên màn hình đăng nhập (mặc định `http://10.0.2.2:3000` cho Android Emulator).
 - **Giám sát Kho (Nodes Dashboard)**
-  - Danh sách kho được phân quyền theo tài khoản (`GET /api/nodes`), pull-to-refresh, hiển thị nhiệt độ, độ ẩm không khí, khí/khói (MQ-2), trạng thái quạt/buzzer, chế độ, `sensorOk`, và badge `freshness` (`fresh` / `stale` / `unknown` / `no_telemetry`).
+  - Danh sách kho được phân quyền theo tài khoản (`GET /api/nodes`), pull-to-refresh, hiển thị nhiệt độ, độ ẩm không khí, khí/khói (MQ-2), trạng thái quạt/buzzer, chế độ, `sensorOk`, badge `freshness` (`fresh` / `stale` / `unknown` / `no_telemetry`), badge trạng thái kết nối LWT (`Online` / `Offline`), cảnh báo **MQ-2 WARMUP** (`mq2_ready = false`), và banner an toàn (`gas_high` / `temperature_high`).
   - Định dạng thời gian địa phương + thời gian tương đối (`TimeFormatter`).
 - **Realtime WebSocket (`/ws/native`)**
   - Tự động kết nối khi app ở foreground (`ON_START`), ngắt kết nối khi vào background (`ON_STOP`), reconnect theo exponential backoff (`1s → 30s`) và tự động resync qua REST khi nối lại.
-- **Chi tiết Kho & Mock Ping E2E**
-  - Số liệu mới nhất (`GET /api/nodes/:id/latest`) + biểu đồ đường lịch sử Compose Canvas (`GET /api/nodes/:id/readings` theo `1 giờ` / `24 giờ` / `7 ngày`, hỗ trợ phân trang `next_cursor`) kèm đường tham chiếu ngưỡng (`80%`/`70%` độ ẩm, `45°C`, `1500` gas).
+- **Chi tiết Kho, Điều khiển Quạt/Còi, Cấu hình Ngưỡng & Mock Ping E2E**
+  - Số liệu mới nhất (`GET /api/nodes/:id/latest`) + biểu đồ đường lịch sử Compose Canvas (`GET /api/nodes/:id/readings` theo `1 giờ` / `24 giờ` / `7 ngày`, hỗ trợ phân trang `next_cursor`) kèm **đường tham chiếu ngưỡng động** đồng bộ từ cấu hình kho (`hum_on`/`hum_off`, `temp_alarm`, `gas_alarm`).
+  - **Điều khiển Quạt & Còi (`ControlCard`)**: chuyển `Auto` / `Manual`, bật/tắt quạt & còi qua `POST /api/nodes/:id/control` → polling `GET /api/nodes/:id/control/:commandId` (deadline 30s), hiển thị thông báo tiếng Việt rõ ràng khi bị **khóa an toàn** (`gas_alarm_interlock`, `temp_alarm_interlock`).
+  - **Cấu hình Ngưỡng (`ThresholdsCard`)**: xem ngưỡng hiện tại kèm trạng thái đồng bộ node (`Đã đồng bộ trên node vX` / `Đang chờ node xác nhận` / `Ngưỡng mặc định`) và dialog chỉnh `hum_on`, `hum_off`, `temp_alarm`, `gas_alarm` qua `GET/PUT /api/nodes/:id/thresholds` (kiểm tra `hum_off < hum_on` và biên an toàn).
   - Gửi lệnh kiểm tra kết nối **Mock Ping** (`POST /api/nodes/:id/commands` → polling `GET /api/nodes/:id/commands/:commandId`), hiển thị tách biệt `publish_status` (Broker PUBACK) và `result` (`pending` / `pong` / `unknown` sau deadline 30s).
 - **Lịch sử Cảnh báo & Xác nhận (Alerts)**
   - Lọc theo trạng thái (`Tất cả` / `Đang mở` / `Đã xác nhận` / `Đã hồi phục`) và theo từng kho (`node_id`), phân trang `next_cursor`, pull-to-refresh.
@@ -64,7 +66,7 @@ android-iot/
 │   └── wrapper/
 └── tools/local-dev/
     ├── compose.local.yaml          # Mở port 3000 & MQTT ra 127.0.0.1 khi chạy Docker local
-    ├── mock-node.ts                # Giả lập ESP32 gửi telemetry 10s & phản hồi ping/pong
+    ├── mock-node.ts                # Giả lập ESP32 chuẩn CONTRACT-MQTT.md v1 (LWT, telemetry, cmd/cmd_ack, config/config_applied, ping/pong)
     └── smoke-e2e.ts                # Kiểm thử tự động REST + MQTT + Native WS
 ```
 
@@ -104,11 +106,12 @@ cd ..\android-iot\tools\local-dev
 bun install
 bun run smoke-e2e
 
-# 3. Chạy mock ESP32 node giả lập liên tục (chu kỳ 10s + phản hồi ping/pong)
+# 3. Chạy mock ESP32 node giả lập liên tục theo CONTRACT-MQTT.md v1
 bun run mock-node -- --node kho_A_01
 
-# Hoặc chạy chế độ dao động sóng mượt để test biểu đồ lịch sử
+# Các kịch bản mô phỏng nhanh: wave | warmup | gas_alarm | temp_alarm | humidity_high | sensor_error
 bun run mock-node -- --node kho_A_01 --scenario wave
+bun run mock-node -- --node kho_A_01 --scenario gas_alarm
 ```
 
 ### Kết nối từ Emulator vs Điện thoại thật (LAN / Hotspot)
@@ -127,7 +130,6 @@ bun run mock-node -- --node kho_A_01 --scenario wave
 
 ---
 
-## Phạm vi chờ thống nhất thêm với nhóm (Firmware & Backend)
-- API xem/chỉnh ngưỡng từ xa (`GET/PUT /api/nodes/:id/thresholds`).
-- API điều khiển quạt/buzzer thật (`POST /api/nodes/:id/cmd` theo safety contract của firmware).
-- Quy tắc cảnh báo mở rộng (`gas_high` kèm warmup MQ-2, `temperature_high`, LWT `status`/`event`).
+## Trạng thái tích hợp `CONTRACT-MQTT.md` v1 (`docs-iot` PR #9)
+- **Đã triển khai đầy đủ trên App Android & Mock Node (`android-iot` PR #7):** LWT `Online`/`Offline`, `mq2_ready` (WARMUP), `gas_high`/`temperature_high`, điều khiển Quạt/Còi kèm phản hồi khóa an toàn (`cmd`/`cmd_ack`), và đồng bộ ngưỡng động (`config`/`config_applied`).
+- **Backend tương ứng (`backend-iot` PR #19 & PR #20):** chờ Lead review & merge để chạy đồng bộ với Firmware ESP32 thật.
