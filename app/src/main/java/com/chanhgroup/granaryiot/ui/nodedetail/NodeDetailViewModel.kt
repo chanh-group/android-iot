@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.chanhgroup.granaryiot.core.network.RealtimeEventSource
 import com.chanhgroup.granaryiot.data.model.CommandDto
 import com.chanhgroup.granaryiot.data.model.CommandResult
+import com.chanhgroup.granaryiot.data.model.ControlCommandDto
+import com.chanhgroup.granaryiot.data.model.NodeThresholdsDto
 import com.chanhgroup.granaryiot.data.model.ReadingDto
 import com.chanhgroup.granaryiot.data.model.RealtimeEvent
 import com.chanhgroup.granaryiot.data.remote.ApiException
@@ -38,6 +40,12 @@ data class NodeDetailUiState(
     val pingInFlight: Boolean = false,
     val activeCommand: CommandDto? = null,
     val pingError: String? = null,
+    val controlInFlight: Boolean = false,
+    val activeControlCommand: ControlCommandDto? = null,
+    val controlMessage: String? = null,
+    val thresholds: NodeThresholdsDto? = null,
+    val savingThresholds: Boolean = false,
+    val thresholdsMessage: String? = null,
     val errorMessage: String? = null,
 )
 
@@ -55,6 +63,7 @@ class NodeDetailViewModel(
     private var activeFromUtc: String = ""
     private var activeToUtc: String = ""
     private var pingPollingJob: Job? = null
+    private var controlPollingJob: Job? = null
 
     init {
         observeRealtime()
@@ -131,6 +140,7 @@ class NodeDetailViewModel(
                     limit = 200,
                 )
             }
+            val thresholdsResult = runCatching { repository.fetchNodeThresholds(nodeId) }
 
             _uiState.update { state ->
                 val error = when {
@@ -142,6 +152,7 @@ class NodeDetailViewModel(
                     latest = latestResult.getOrNull() ?: state.latest,
                     readings = historyResult.getOrNull()?.items ?: state.readings,
                     nextCursor = historyResult.getOrNull()?.nextCursor,
+                    thresholds = thresholdsResult.getOrNull() ?: state.thresholds,
                     errorMessage = error,
                 )
             }
@@ -253,8 +264,97 @@ class NodeDetailViewModel(
         else -> "Lỗi mạng khi gửi lệnh Ping."
     }
 
+    fun sendControl(mode: String, fan: Int? = null, buzzer: Int? = null) {
+        if (_uiState.value.controlInFlight) return
+        controlPollingJob?.cancel()
+        controlPollingJob = viewModelScope.launch {
+            _uiState.update { it.copy(controlInFlight = true, controlMessage = null) }
+            val created = runCatching { repository.sendControlCommand(nodeId, mode, fan, buzzer) }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(controlInFlight = false, controlMessage = mapControlError(err))
+                    }
+                }
+                .getOrNull() ?: return@launch
+
+            _uiState.update { it.copy(activeControlCommand = created) }
+            if (created.result != "pending") {
+                _uiState.update {
+                    it.copy(controlInFlight = false, controlMessage = formatControlOutcome(created))
+                }
+                return@launch
+            }
+
+            repeat(35) {
+                delay(pollIntervalMs)
+                val polled = runCatching {
+                    repository.fetchControlCommandStatus(nodeId, created.commandId)
+                }.getOrNull() ?: return@repeat
+
+                _uiState.update { it.copy(activeControlCommand = polled) }
+                if (polled.result != "pending") {
+                    _uiState.update {
+                        it.copy(controlInFlight = false, controlMessage = formatControlOutcome(polled))
+                    }
+                    return@launch
+                }
+            }
+            _uiState.update { it.copy(controlInFlight = false) }
+        }
+    }
+
+    fun updateThresholds(humOn: Double, humOff: Double, tempAlarm: Double, gasAlarm: Int) {
+        if (humOff >= humOn || humOn !in 10.0..100.0 || humOff !in 0.0..95.0 ||
+            tempAlarm !in 20.0..80.0 || gasAlarm !in 300..4000
+        ) {
+            _uiState.update {
+                it.copy(thresholdsMessage = "Ngưỡng không hợp lệ (yêu cầu hum_off < hum_on, temp 20-80, gas 300-4000).")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(savingThresholds = true, thresholdsMessage = null) }
+            runCatching { repository.updateNodeThresholds(nodeId, humOn, humOff, tempAlarm, gasAlarm) }
+                .onSuccess { updated ->
+                    _uiState.update {
+                        it.copy(
+                            savingThresholds = false,
+                            thresholds = updated,
+                            thresholdsMessage = "Đã gửi cấu hình v${updated.desired.version} xuống node.",
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(savingThresholds = false, thresholdsMessage = mapControlError(err))
+                    }
+                }
+        }
+    }
+
+    private fun mapControlError(error: Throwable): String = when (error) {
+        is ApiException -> when (error.statusCode) {
+            404, 403 -> "Tài khoản không có quyền ghi (write) hoặc backend chưa bật API này."
+            400 -> "Dữ liệu yêu cầu không hợp lệ."
+            else -> "Thao tác thất bại (HTTP ${error.statusCode})."
+        }
+        else -> "Lỗi mạng khi gửi yêu cầu."
+    }
+
+    private fun formatControlOutcome(cmd: ControlCommandDto): String = when (cmd.result) {
+        "applied" -> "Node đã áp dụng lệnh (${cmd.appliedMode ?: cmd.mode})."
+        "rejected" -> when (cmd.reason) {
+            "gas_alarm_interlock" -> "Bị khóa an toàn: Không thể bật quạt / tắt còi khi đang báo động khí/khói!"
+            "temp_alarm_interlock" -> "Bị khóa an toàn: Không thể tắt còi khi đang báo động quá nhiệt!"
+            else -> "Node từ chối lệnh (${cmd.reason ?: "interlock"})."
+        }
+        "unknown" -> "Quá hạn 30s chưa nhận phản hồi từ node."
+        else -> "Đang chờ node phản hồi..."
+    }
+
     override fun onCleared() {
         pingPollingJob?.cancel()
+        controlPollingJob?.cancel()
         super.onCleared()
     }
 }
