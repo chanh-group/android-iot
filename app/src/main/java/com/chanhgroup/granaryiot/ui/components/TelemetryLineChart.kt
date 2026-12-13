@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chanhgroup.granaryiot.core.time.TimeFormatter
 import com.chanhgroup.granaryiot.data.model.ReadingDto
+import com.chanhgroup.granaryiot.data.model.ThresholdValuesDto
 import com.chanhgroup.granaryiot.ui.theme.GranaryGreen
 import com.chanhgroup.granaryiot.ui.theme.GranaryRed
 import com.chanhgroup.granaryiot.ui.theme.GranarySlate
@@ -50,6 +51,7 @@ private data class ThresholdLine(val value: Double, val color: Color, val label:
 fun TelemetryLineChart(
     readingsDesc: List<ReadingDto>,
     metric: TelemetryMetric,
+    thresholdsConfig: ThresholdValuesDto = ThresholdValuesDto(),
     modifier: Modifier = Modifier,
 ) {
     if (readingsDesc.isEmpty()) {
@@ -78,11 +80,15 @@ fun TelemetryLineChart(
     }
     val thresholds = when (metric) {
         TelemetryMetric.HUMIDITY -> listOf(
-            ThresholdLine(80.0, GranaryRed, "Mở >80%"),
-            ThresholdLine(70.0, GranaryGreen, "Hồi <70%"),
+            ThresholdLine(thresholdsConfig.humOn, GranaryRed, "Mở >${thresholdsConfig.humOn.toInt()}%"),
+            ThresholdLine(thresholdsConfig.humOff, GranaryGreen, "Hồi <${thresholdsConfig.humOff.toInt()}%"),
         )
-        TelemetryMetric.TEMPERATURE -> listOf(ThresholdLine(45.0, GranaryRed, "Ngưỡng 45°C"))
-        TelemetryMetric.GAS -> listOf(ThresholdLine(1500.0, GranaryRed, "Ngưỡng 1500"))
+        TelemetryMetric.TEMPERATURE -> listOf(
+            ThresholdLine(thresholdsConfig.tempAlarm, GranaryRed, "Ngưỡng ${thresholdsConfig.tempAlarm.toInt()}°C"),
+        )
+        TelemetryMetric.GAS -> listOf(
+            ThresholdLine(thresholdsConfig.gasAlarm.toDouble(), GranaryRed, "Ngưỡng ${thresholdsConfig.gasAlarm}"),
+        )
     }
 
     val rawMin = values.min()

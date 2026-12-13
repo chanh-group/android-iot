@@ -66,6 +66,9 @@ data class ReadingDto(
     val sensorOk: Boolean,
     val rssi: Double,
     val uptime: Double,
+    val mq2Ready: Boolean? = null,
+    val gasHigh: Boolean? = null,
+    val temperatureHigh: Boolean? = null,
     val receivedAt: String,
 )
 
@@ -76,6 +79,7 @@ data class NodeSummaryDto(
     val location: String? = null,
     val isActive: Boolean,
     val lastSeenAt: String? = null,
+    val connectionStatus: String? = null,
     val latest: ReadingDto? = null,
     val freshness: FreshnessStatus,
 )
@@ -251,4 +255,62 @@ data class UsersListResponse(
 @Serializable
 data class GrantNodePermissionRequest(
     val permission: String,
+)
+
+@Serializable
+data class ControlCommandRequest(
+    val mode: String,
+    val fan: Int? = null,
+    val buzzer: Int? = null,
+)
+
+@Serializable
+data class ControlCommandDto(
+    @SerialName("command_id") val commandId: String,
+    @SerialName("node_id") val nodeId: String,
+    val mode: String,
+    val fan: Int? = null,
+    val buzzer: Int? = null,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("publish_status") val publishStatus: CommandPublishStatus,
+    @SerialName("published_at") val publishedAt: String? = null,
+    val result: String,
+    val reason: String? = null,
+    @SerialName("applied_mode") val appliedMode: String? = null,
+    @SerialName("applied_fan") val appliedFan: Int? = null,
+    @SerialName("applied_buzzer") val appliedBuzzer: Int? = null,
+    @SerialName("responded_at") val respondedAt: String? = null,
+    @SerialName("ack_deadline_at") val ackDeadlineAt: String,
+    val error: String? = null,
+)
+
+@Serializable
+data class ControlCommandResponse(
+    val command: ControlCommandDto,
+)
+
+@Serializable
+data class ThresholdValuesDto(
+    val version: Int = 0,
+    @SerialName("hum_on") val humOn: Double = 80.0,
+    @SerialName("hum_off") val humOff: Double = 70.0,
+    @SerialName("temp_alarm") val tempAlarm: Double = 45.0,
+    @SerialName("gas_alarm") val gasAlarm: Int = 1500,
+)
+
+@Serializable
+data class NodeThresholdsDto(
+    @SerialName("node_id") val nodeId: String,
+    val desired: ThresholdValuesDto,
+    @SerialName("applied_version") val appliedVersion: Int? = null,
+    @SerialName("applied_at") val appliedAt: String? = null,
+    @SerialName("sync_status") val syncStatus: String,
+)
+
+@Serializable
+data class UpdateThresholdsRequest(
+    @SerialName("hum_on") val humOn: Double,
+    @SerialName("hum_off") val humOff: Double,
+    @SerialName("temp_alarm") val tempAlarm: Double,
+    @SerialName("gas_alarm") val gasAlarm: Int,
 )

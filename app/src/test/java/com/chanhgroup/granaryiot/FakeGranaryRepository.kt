@@ -9,11 +9,14 @@ import com.chanhgroup.granaryiot.data.model.AppUserSummaryDto
 import com.chanhgroup.granaryiot.data.model.CommandDto
 import com.chanhgroup.granaryiot.data.model.CommandPublishStatus
 import com.chanhgroup.granaryiot.data.model.CommandResult
+import com.chanhgroup.granaryiot.data.model.ControlCommandDto
 import com.chanhgroup.granaryiot.data.model.NodeItemDto
 import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
+import com.chanhgroup.granaryiot.data.model.NodeThresholdsDto
 import com.chanhgroup.granaryiot.data.model.ReadingDto
 import com.chanhgroup.granaryiot.data.model.ReadingsPageResponse
 import com.chanhgroup.granaryiot.data.model.RealtimeEvent
+import com.chanhgroup.granaryiot.data.model.ThresholdValuesDto
 import com.chanhgroup.granaryiot.data.model.UserDto
 import com.chanhgroup.granaryiot.data.repository.GranaryRepository
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -84,6 +87,62 @@ open class FakeGranaryRepository : GranaryRepository {
 
     override suspend fun fetchCommandStatus(nodeId: String, commandId: String): CommandDto =
         sendPingCommand(nodeId).copy(commandId = commandId, result = CommandResult.PONG)
+
+    override suspend fun sendControlCommand(
+        nodeId: String,
+        mode: String,
+        fan: Int?,
+        buzzer: Int?,
+    ): ControlCommandDto = ControlCommandDto(
+        commandId = "ctrl-1",
+        nodeId = nodeId,
+        mode = mode,
+        fan = fan,
+        buzzer = buzzer,
+        createdAt = "2026-12-13T10:00:00.000Z",
+        publishStatus = CommandPublishStatus.PUBLISHED,
+        result = "pending",
+        ackDeadlineAt = "2026-12-13T10:00:30.000Z",
+    )
+
+    override suspend fun fetchControlCommandStatus(
+        nodeId: String,
+        commandId: String,
+    ): ControlCommandDto = sendControlCommand(nodeId, "manual", 1, null).copy(
+        commandId = commandId,
+        result = "applied",
+        appliedMode = "manual",
+        appliedFan = 1,
+        appliedBuzzer = 0,
+    )
+
+    override suspend fun fetchNodeThresholds(nodeId: String): NodeThresholdsDto = NodeThresholdsDto(
+        nodeId = nodeId,
+        desired = ThresholdValuesDto(),
+        appliedVersion = null,
+        appliedAt = null,
+        syncStatus = "default",
+    )
+
+    override suspend fun updateNodeThresholds(
+        nodeId: String,
+        humOn: Double,
+        humOff: Double,
+        tempAlarm: Double,
+        gasAlarm: Int,
+    ): NodeThresholdsDto = NodeThresholdsDto(
+        nodeId = nodeId,
+        desired = ThresholdValuesDto(
+            version = 1,
+            humOn = humOn,
+            humOff = humOff,
+            tempAlarm = tempAlarm,
+            gasAlarm = gasAlarm,
+        ),
+        appliedVersion = null,
+        appliedAt = null,
+        syncStatus = "pending",
+    )
 
     override suspend fun registerPushDevice(deviceId: String, fcmToken: String) {}
     override suspend fun unregisterPushDevice(deviceId: String) {}

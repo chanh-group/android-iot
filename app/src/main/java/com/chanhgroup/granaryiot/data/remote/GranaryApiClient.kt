@@ -6,6 +6,9 @@ import com.chanhgroup.granaryiot.data.model.AlertsPageResponse
 import com.chanhgroup.granaryiot.data.model.ApiErrorResponse
 import com.chanhgroup.granaryiot.data.model.CommandDto
 import com.chanhgroup.granaryiot.data.model.CommandResponse
+import com.chanhgroup.granaryiot.data.model.ControlCommandDto
+import com.chanhgroup.granaryiot.data.model.ControlCommandRequest
+import com.chanhgroup.granaryiot.data.model.ControlCommandResponse
 import com.chanhgroup.granaryiot.data.model.CreateNodeRequest
 import com.chanhgroup.granaryiot.data.model.CreateUserRequest
 import com.chanhgroup.granaryiot.data.model.CreateUserResponse
@@ -16,6 +19,7 @@ import com.chanhgroup.granaryiot.data.model.NativeLoginRequest
 import com.chanhgroup.granaryiot.data.model.NativeLoginResponse
 import com.chanhgroup.granaryiot.data.model.NodeItemDto
 import com.chanhgroup.granaryiot.data.model.NodeItemResponse
+import com.chanhgroup.granaryiot.data.model.NodeThresholdsDto
 import com.chanhgroup.granaryiot.data.model.NodesListResponse
 import com.chanhgroup.granaryiot.data.model.PingCommandRequest
 import com.chanhgroup.granaryiot.data.model.PushDeviceRegisterRequest
@@ -24,6 +28,7 @@ import com.chanhgroup.granaryiot.data.model.ReadingDto
 import com.chanhgroup.granaryiot.data.model.ReadingsPageResponse
 import com.chanhgroup.granaryiot.data.model.StatusOkResponse
 import com.chanhgroup.granaryiot.data.model.UpdateNodeRequest
+import com.chanhgroup.granaryiot.data.model.UpdateThresholdsRequest
 import com.chanhgroup.granaryiot.data.model.UserDto
 import com.chanhgroup.granaryiot.data.model.UsersListResponse
 import kotlinx.coroutines.Dispatchers
@@ -286,6 +291,73 @@ class GranaryApiClient(
         val request = Request.Builder()
             .url(url)
             .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+            .header("Content-Type", "application/json")
+            .build()
+        return execute(request)
+    }
+
+    suspend fun sendControlCommand(
+        nodeId: String,
+        mode: String,
+        fan: Int? = null,
+        buzzer: Int? = null,
+    ): ControlCommandDto {
+        val url = "${sessionStorage.getBaseUrl()}/api/nodes".toHttpUrl()
+            .newBuilder()
+            .addPathSegment(nodeId)
+            .addPathSegment("control")
+            .build()
+        val body = json.encodeToString(ControlCommandRequest(mode = mode, fan = fan, buzzer = buzzer))
+        val request = Request.Builder()
+            .url(url)
+            .post(body.toRequestBody(JSON_MEDIA_TYPE))
+            .header("Content-Type", "application/json")
+            .build()
+        return execute<ControlCommandResponse>(request).command
+    }
+
+    suspend fun getControlCommandStatus(nodeId: String, commandId: String): ControlCommandDto {
+        val url = "${sessionStorage.getBaseUrl()}/api/nodes".toHttpUrl()
+            .newBuilder()
+            .addPathSegment(nodeId)
+            .addPathSegment("control")
+            .addPathSegment(commandId)
+            .build()
+        return execute<ControlCommandResponse>(Request.Builder().url(url).get().build()).command
+    }
+
+    suspend fun getNodeThresholds(nodeId: String): NodeThresholdsDto {
+        val url = "${sessionStorage.getBaseUrl()}/api/nodes".toHttpUrl()
+            .newBuilder()
+            .addPathSegment(nodeId)
+            .addPathSegment("thresholds")
+            .build()
+        return execute(Request.Builder().url(url).get().build())
+    }
+
+    suspend fun updateNodeThresholds(
+        nodeId: String,
+        humOn: Double,
+        humOff: Double,
+        tempAlarm: Double,
+        gasAlarm: Int,
+    ): NodeThresholdsDto {
+        val url = "${sessionStorage.getBaseUrl()}/api/nodes".toHttpUrl()
+            .newBuilder()
+            .addPathSegment(nodeId)
+            .addPathSegment("thresholds")
+            .build()
+        val body = json.encodeToString(
+            UpdateThresholdsRequest(
+                humOn = humOn,
+                humOff = humOff,
+                tempAlarm = tempAlarm,
+                gasAlarm = gasAlarm,
+            ),
+        )
+        val request = Request.Builder()
+            .url(url)
+            .put(body.toRequestBody(JSON_MEDIA_TYPE))
             .header("Content-Type", "application/json")
             .build()
         return execute(request)

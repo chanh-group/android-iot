@@ -5,9 +5,11 @@ import com.chanhgroup.granaryiot.data.model.AlertDto
 import com.chanhgroup.granaryiot.data.model.AlertsPageResponse
 import com.chanhgroup.granaryiot.data.model.AppUserSummaryDto
 import com.chanhgroup.granaryiot.data.model.CommandDto
+import com.chanhgroup.granaryiot.data.model.ControlCommandDto
 import com.chanhgroup.granaryiot.data.model.FreshnessStatus
 import com.chanhgroup.granaryiot.data.model.NodeItemDto
 import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
+import com.chanhgroup.granaryiot.data.model.NodeThresholdsDto
 import com.chanhgroup.granaryiot.data.model.ReadingDto
 import com.chanhgroup.granaryiot.data.model.ReadingsPageResponse
 import com.chanhgroup.granaryiot.data.model.RealtimeReadingData
@@ -50,6 +52,22 @@ interface GranaryRepository {
     suspend fun grantNodePermission(userId: String, nodeId: String, permission: String)
     suspend fun revokeNodePermission(userId: String, nodeId: String)
     suspend fun disableUser(userId: String)
+    suspend fun sendControlCommand(
+        nodeId: String,
+        mode: String,
+        fan: Int? = null,
+        buzzer: Int? = null,
+    ): ControlCommandDto
+
+    suspend fun fetchControlCommandStatus(nodeId: String, commandId: String): ControlCommandDto
+    suspend fun fetchNodeThresholds(nodeId: String): NodeThresholdsDto
+    suspend fun updateNodeThresholds(
+        nodeId: String,
+        humOn: Double,
+        humOff: Double,
+        tempAlarm: Double,
+        gasAlarm: Int,
+    ): NodeThresholdsDto
 }
 
 class DefaultGranaryRepository(
@@ -148,6 +166,27 @@ class DefaultGranaryRepository(
     override suspend fun disableUser(userId: String) {
         apiClient.disableUser(userId)
     }
+
+    override suspend fun sendControlCommand(
+        nodeId: String,
+        mode: String,
+        fan: Int?,
+        buzzer: Int?,
+    ): ControlCommandDto = apiClient.sendControlCommand(nodeId, mode, fan, buzzer)
+
+    override suspend fun fetchControlCommandStatus(nodeId: String, commandId: String): ControlCommandDto =
+        apiClient.getControlCommandStatus(nodeId, commandId)
+
+    override suspend fun fetchNodeThresholds(nodeId: String): NodeThresholdsDto =
+        apiClient.getNodeThresholds(nodeId)
+
+    override suspend fun updateNodeThresholds(
+        nodeId: String,
+        humOn: Double,
+        humOff: Double,
+        tempAlarm: Double,
+        gasAlarm: Int,
+    ): NodeThresholdsDto = apiClient.updateNodeThresholds(nodeId, humOn, humOff, tempAlarm, gasAlarm)
 }
 
 fun List<NodeSummaryDto>.applyRealtimeReading(reading: RealtimeReadingData): List<NodeSummaryDto> =

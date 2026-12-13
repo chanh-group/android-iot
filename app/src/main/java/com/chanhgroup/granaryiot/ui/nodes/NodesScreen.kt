@@ -216,7 +216,10 @@ private fun NodeCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                FreshnessBadge(node.freshness)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ConnectionStatusBadge(node.connectionStatus)
+                    FreshnessBadge(node.freshness)
+                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -236,7 +239,29 @@ private fun NodeCard(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+                if (latest.mq2Ready == false) {
+                    Text(
+                        text = "Cảm biến khí MQ-2 đang làm nóng (WARMUP 60s)...",
+                        color = GranaryAmber,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+                if (latest.gasHigh == true || latest.temperatureHigh == true) {
+                    val reasons = buildList {
+                        if (latest.gasHigh == true) add("Khí/Khói vượt ngưỡng")
+                        if (latest.temperatureHigh == true) add("Nhiệt độ vượt ngưỡng")
+                    }.joinToString(" • ")
+                    Text(
+                        text = "NGUY HIỂM: $reasons",
+                        color = GranaryRed,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -287,6 +312,18 @@ private fun MetricItem(label: String, value: String) {
             fontWeight = FontWeight.SemiBold,
         )
     }
+}
+
+@Composable
+private fun ConnectionStatusBadge(status: String?) {
+    if (status != "online" && status != "offline") return
+    val (label, color) = if (status == "online") "Online" to GranaryGreen else "Offline" to GranaryRed
+    AssistChip(
+        onClick = {},
+        enabled = false,
+        label = { Text(label, color = color, style = MaterialTheme.typography.labelSmall) },
+        colors = AssistChipDefaults.assistChipColors(disabledContainerColor = color.copy(alpha = 0.12f)),
+    )
 }
 
 @Composable
