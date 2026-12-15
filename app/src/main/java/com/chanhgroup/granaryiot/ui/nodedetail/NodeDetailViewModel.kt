@@ -127,7 +127,7 @@ class NodeDetailViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, errorMessage = null) }
             val latestResult = runCatching { repository.fetchNodeLatest(nodeId) }
-            val to = nowProvider()
+            val to = nowProvider().truncatedTo(ChronoUnit.MILLIS)
             val from = to.minus(range.hours, ChronoUnit.HOURS)
             activeFromUtc = from.toString()
             activeToUtc = to.toString()
@@ -162,7 +162,7 @@ class NodeDetailViewModel(
     private fun loadHistory(range: HistoryRange) {
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, errorMessage = null) }
-            val to = nowProvider()
+            val to = nowProvider().truncatedTo(ChronoUnit.MILLIS)
             val from = to.minus(range.hours, ChronoUnit.HOURS)
             activeFromUtc = from.toString()
             activeToUtc = to.toString()
