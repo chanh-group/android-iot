@@ -7,6 +7,12 @@ import androidx.security.crypto.MasterKey
 import com.chanhgroup.granaryiot.BuildConfig
 import java.util.UUID
 
+enum class ThemeMode(val label: String) {
+    SYSTEM("Hệ thống"),
+    LIGHT("Sáng"),
+    DARK("Tối"),
+}
+
 data class StoredSession(
     val baseUrl: String,
     val token: String?,
@@ -24,6 +30,8 @@ interface SessionStorage {
     fun getSession(): StoredSession
     fun saveAuth(token: String, userId: String, username: String, role: String)
     fun clearAuth()
+    fun getThemeMode(): ThemeMode = ThemeMode.SYSTEM
+    fun setThemeMode(mode: ThemeMode) {}
 }
 
 class EncryptedSessionStorage(context: Context) : SessionStorage {
@@ -95,6 +103,15 @@ class EncryptedSessionStorage(context: Context) : SessionStorage {
             .apply()
     }
 
+    override fun getThemeMode(): ThemeMode {
+        val raw = prefs.getString(KEY_THEME_MODE, ThemeMode.SYSTEM.name)
+        return ThemeMode.entries.firstOrNull { it.name == raw } ?: ThemeMode.SYSTEM
+    }
+
+    override fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "granary_secure_session"
         private const val KEY_BASE_URL = "base_url"
@@ -104,6 +121,7 @@ class EncryptedSessionStorage(context: Context) : SessionStorage {
         private const val KEY_ROLE = "user_role"
         private const val KEY_DEVICE_ID = "push_device_id"
         private const val KEY_RECENT_URLS = "recent_base_urls"
+        private const val KEY_THEME_MODE = "theme_mode"
         private const val URL_SEPARATOR = "|"
         private const val MAX_RECENT_URLS = 5
 
