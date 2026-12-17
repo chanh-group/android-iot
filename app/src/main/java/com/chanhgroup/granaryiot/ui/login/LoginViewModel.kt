@@ -45,6 +45,16 @@ class LoginViewModel(
         }
         viewModelScope.launch {
             val user = repository.restoreSession()
+            if (user != null && user.role != "user") {
+                repository.logout()
+                _uiState.update {
+                    it.copy(
+                        checkingSession = false,
+                        errorMessage = "Tài khoản Admin quản trị trên web rbac-iot. Vui lòng đăng nhập bằng tài khoản User.",
+                    )
+                }
+                return@launch
+            }
             _uiState.update {
                 it.copy(
                     checkingSession = false,
@@ -85,6 +95,17 @@ class LoginViewModel(
             _uiState.update { it.copy(loading = true, errorMessage = null) }
             runCatching { repository.login(baseUrl, username, password) }
                 .onSuccess { user ->
+                    if (user.role != "user") {
+                        repository.logout()
+                        _uiState.update {
+                            it.copy(
+                                loading = false,
+                                password = "",
+                                errorMessage = "Tài khoản Admin quản trị trên web rbac-iot. Vui lòng đăng nhập bằng tài khoản User được cấp quyền kho.",
+                            )
+                        }
+                        return@onSuccess
+                    }
                     _uiState.update {
                         it.copy(
                             loading = false,
@@ -105,8 +126,7 @@ class LoginViewModel(
     private fun mapLoginError(error: Throwable): String = when (error) {
         is ApiException -> when (error.statusCode) {
             401 -> "Sai tên đăng nhập hoặc mật khẩu."
-            429 -> "Thử đăng nhập sai quá nhiều lần. Vui lòng đợi 15 phút."
-            403 -> "Yêu cầu bị từ chối bởi máy chủ."
+            403 -> "Tài khoản không có quyền truy cập ứng dụng."
             503 -> "Dịch vụ đăng nhập tạm thời không khả dụng."
             else -> "Đăng nhập thất bại (HTTP ${error.statusCode})."
         }

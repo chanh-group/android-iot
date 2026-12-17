@@ -17,14 +17,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -33,7 +31,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,10 +43,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.chanhgroup.granaryiot.core.push.PushRegistrationManager
-import com.chanhgroup.granaryiot.core.push.PushRegistrationState
 import com.chanhgroup.granaryiot.core.storage.StoredSession
-import com.chanhgroup.granaryiot.ui.theme.GranaryAmber
 import com.chanhgroup.granaryiot.ui.theme.GranaryGreen
 import com.chanhgroup.granaryiot.ui.theme.GranaryGreenDark
 import com.chanhgroup.granaryiot.ui.theme.GranaryRed
@@ -60,12 +54,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     session: StoredSession,
-    deviceId: String,
-    pushRegistrationManager: PushRegistrationManager,
-    onOpenAdmin: () -> Unit,
     onLogout: suspend () -> Unit,
 ) {
-    val pushState by pushRegistrationManager.state.collectAsState()
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
 
@@ -93,7 +83,6 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // User profile card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -152,7 +141,7 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
-                                text = "Device ID: $deviceId",
+                                text = "Giao thức: HTTP REST + MQTT Broker (iot-new)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = GranarySlate,
                             )
@@ -161,7 +150,6 @@ fun SettingsScreen(
                 }
             }
 
-            // Push notifications card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -169,72 +157,38 @@ fun SettingsScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.Default.NotificationsActive,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Thông báo đẩy (FCM Push)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    val (pushLabel, pushColor) = when (pushState) {
-                        PushRegistrationState.REGISTERED -> "Đã đăng ký nhận cảnh báo nền" to GranaryGreen
-                        PushRegistrationState.SERVER_PUSH_DISABLED -> "Backend chưa bật cấu hình FCM" to GranaryAmber
-                        PushRegistrationState.FIREBASE_NOT_CONFIGURED -> "Chưa cấu hình google-services.json" to GranarySlate
-                        PushRegistrationState.FAILED -> "Đăng ký FCM thất bại" to GranaryRed
-                        PushRegistrationState.IDLE -> "Chưa đồng bộ" to GranarySlate
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Phân quyền & Quản trị",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Quản trị tài khoản, tạo kho mới và cấp quyền truy cập được thực hiện trên giao diện web rbac-iot bởi quản trị viên.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Text(
-                        text = pushLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = pushColor,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    FilledTonalButton(
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                pushRegistrationManager.syncCurrentToken()
-                                busy = false
-                            }
-                        },
-                        enabled = !busy,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.NotificationsActive, contentDescription = null)
-                        Text("  Đồng bộ lại Push FCM")
-                    }
-                }
-            }
-
-            if (session.role == "admin") {
-                FilledTonalButton(
-                    onClick = onOpenAdmin,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                ) {
-                    Icon(Icons.Default.AdminPanelSettings, contentDescription = null)
-                    Text("  Quản trị Kho & Tài khoản (Admin)", fontWeight = FontWeight.SemiBold)
                 }
             }
 

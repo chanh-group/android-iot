@@ -2,98 +2,78 @@ package com.chanhgroup.granaryiot.ui.nodes
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.chanhgroup.granaryiot.core.network.RealtimeEventSource
-import com.chanhgroup.granaryiot.core.network.WsConnectionState
-import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
-import com.chanhgroup.granaryiot.data.model.RealtimeAlertData
-import com.chanhgroup.granaryiot.data.model.RealtimeEvent
+import com.chanhgroup.granaryiot.data.model.NodeDashboardItem
 import com.chanhgroup.granaryiot.data.repository.GranaryRepository
-import com.chanhgroup.granaryiot.data.repository.applyRealtimeReading
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class NodesUiState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
-    val nodes: List<NodeSummaryDto> = emptyList(),
-    val wsState: WsConnectionState = WsConnectionState.DISCONNECTED,
-    val latestAlertBanner: RealtimeAlertData? = null,
+    val nodes: List<NodeDashboardItem> = emptyList(),
     val errorMessage: String? = null,
 )
 
 class NodesViewModel(
     private val repository: GranaryRepository,
-    private val realtimeClient: RealtimeEventSource,
+    private val autoPollIntervalMs: Long = 10_000L,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(NodesUiState())
     val uiState: StateFlow<NodesUiState> = _uiState.asStateFlow()
 
+    private var pollJob: Job? = null
+
     init {
-        observeRealtime()
         loadNodes(initial = true)
-        realtimeClient.connect()
+        if (autoPollIntervalMs > 0L) {
+            startPolling()
+        }
     }
 
-    private fun observeRealtime() {
-        viewModelScope.launch {
-            realtimeClient.connectionState.collect { state ->
-                _uiState.update { it.copy(wsState = state) }
-            }
-        }
-        viewModelScope.launch {
-            realtimeClient.events.collect { event ->
-                when (event) {
-                    is RealtimeEvent.Reading -> {
-                        _uiState.update { state ->
-                            state.copy(nodes = state.nodes.applyRealtimeReading(event.data))
-                        }
-                    }
-                    is RealtimeEvent.Alert -> {
-                        _uiState.update { it.copy(latestAlertBanner = event.data) }
-                    }
-                }
-            }
-        }
-        viewModelScope.launch {
-            realtimeClient.resyncSignals.collect {
-                loadNodes(initial = false)
+    private fun startPolling() {
+        pollJob?.cancel()
+        pollJob = viewModelScope.launch {
+            while (isActive) {
+                delay(autoPollIntervalMs)
+                loadNodes(initial = false, silent = true)
             }
         }
     }
 
     fun refresh() {
-        loadNodes(initial = false)
-    }
-
-    fun dismissAlertBanner() {
-        _uiState.update { it.copy(latestAlertBanner = null) }
+        loadNodes(initial = false, silent = false)
     }
 
     fun logout(onLoggedOut: () -> Unit) {
         viewModelScope.launch {
-            realtimeClient.disconnect()
+            pollJob?.cancel()
             repository.logout()
             onLoggedOut()
         }
     }
 
-    private fun loadNodes(initial: Boolean) {
+    private fun loadNodes(initial: Boolean, silent: Boolean = false) {
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    loading = initial && it.nodes.isEmpty(),
-                    refreshing = !initial,
-                    errorMessage = null,
-                )
+            if (!silent) {
+                _uiState.update {
+                    it.copy(
+                        loading = initial && it.nodes.isEmpty(),
+                        refreshing = !initial,
+                        errorMessage = null,
+                    )
+                }
             }
-            runCatching { repository.fetchNodes() }
+            runCatching { repository.fetchDashboardNodes() }
                 .onSuccess { items ->
                     _uiState.update {
-                        it.copy(loading = false, refreshing = false, nodes = items)
+                        it.copy(loading = false, refreshing = false, nodes = items, errorMessage = null)
                     }
                 }
                 .onFailure {
@@ -101,7 +81,11 @@ class NodesViewModel(
                         it.copy(
                             loading = false,
                             refreshing = false,
-                            errorMessage = "Không tải được danh sách kho. Kéo hoặc bấm làm mới để thử lại.",
+                            errorMessage = if (silent && it.nodes.isNotEmpty()) {
+                                it.errorMessage
+                            } else {
+                                "Không tải được danh sách kho. Kéo xuống để thử lại."
+                            },
                         )
                     }
                 }
@@ -109,7 +93,7 @@ class NodesViewModel(
     }
 
     override fun onCleared() {
-        realtimeClient.disconnect()
+        pollJob?.cancel()
         super.onCleared()
     }
 }

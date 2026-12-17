@@ -22,12 +22,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Warehouse
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,7 +40,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -57,10 +58,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.chanhgroup.granaryiot.core.network.WsConnectionState
 import com.chanhgroup.granaryiot.core.time.TimeFormatter
-import com.chanhgroup.granaryiot.data.model.FreshnessStatus
-import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
+import com.chanhgroup.granaryiot.data.model.NodeDashboardItem
 import com.chanhgroup.granaryiot.ui.theme.GranaryAmber
 import com.chanhgroup.granaryiot.ui.theme.GranaryGreen
 import com.chanhgroup.granaryiot.ui.theme.GranaryGreenDark
@@ -78,7 +77,6 @@ fun NodesScreen(
     username: String,
     viewModel: NodesViewModel,
     onNodeClick: (String) -> Unit,
-    onOpenAlerts: () -> Unit,
     onLoggedOut: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -113,12 +111,12 @@ fun NodesScreen(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(wsColor(state.wsState)),
+                                    .background(GranaryGreen),
                             )
                             Text(
-                                text = "$username • ${wsLabel(state.wsState)}",
+                                text = "$username • Tự động làm mới 10s",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = wsColor(state.wsState),
+                                color = GranaryGreen,
                                 fontWeight = FontWeight.Medium,
                             )
                         }
@@ -140,47 +138,6 @@ fun NodesScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            state.latestAlertBanner?.let { alert ->
-                val bannerColor = if (alert.status == "resolved") GranaryGreen else GranaryRed
-                Surface(
-                    color = bannerColor.copy(alpha = 0.12f),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.3f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
-                        .clickable(onClick = onOpenAlerts),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(
-                                Icons.Default.Warning,
-                                contentDescription = null,
-                                tint = bannerColor,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "[${alert.nodeId}] ${alert.type}: ${alert.status.uppercase()}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = bannerColor,
-                            )
-                        }
-                        TextButton(onClick = viewModel::dismissAlertBanner) {
-                            Text("Đóng", color = bannerColor)
-                        }
-                    }
-                }
-            }
-
             state.errorMessage?.let { err ->
                 Text(
                     text = err,
@@ -210,13 +167,8 @@ fun NodesScreen(
                         onRefresh = viewModel::refresh,
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        val onlineCount = state.nodes.count { it.connectionStatus == "online" }
-                        val alertCount = state.nodes.count {
-                            it.latest?.gasHigh == true ||
-                                it.latest?.temperatureHigh == true ||
-                                it.latest?.state == "ALARM" ||
-                                it.latest?.sensorOk == false
-                        }
+                        val onlineCount = state.nodes.count { it.presence?.online == true }
+                        val alertCount = state.nodes.count { it.latestTelemetry?.alertActive == true }
 
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -231,11 +183,11 @@ fun NodesScreen(
                                 )
                             }
 
-                            items(state.nodes, key = { it.nodeId }) { node ->
+                            items(state.nodes, key = { it.node.nodeId }) { item ->
                                 NodeCard(
-                                    node = node,
+                                    item = item,
                                     now = nowInstant,
-                                    onClick = { onNodeClick(node.nodeId) },
+                                    onClick = { onNodeClick(item.node.nodeId) },
                                 )
                             }
                         }
@@ -256,11 +208,7 @@ private fun OverviewHeroBanner(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(GranaryGreen, GranaryGreenDark),
-                ),
-            )
+            .background(Brush.linearGradient(colors = listOf(GranaryGreen, GranaryGreenDark)))
             .padding(18.dp),
     ) {
         Column {
@@ -272,7 +220,7 @@ private fun OverviewHeroBanner(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = if (alertNodes > 0) {
-                    "$alertNodes kho cần chú ý ngay"
+                    "$alertNodes kho đang có cảnh báo vượt ngưỡng"
                 } else {
                     "Tất cả kho hoạt động ổn định"
                 },
@@ -285,40 +233,22 @@ private fun OverviewHeroBanner(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                HeroStatPill(
-                    label = "Tổng kho",
-                    value = "$totalNodes",
-                    modifier = Modifier.weight(1f),
-                )
-                HeroStatPill(
-                    label = "Trực tuyến",
-                    value = "$onlineNodes",
-                    modifier = Modifier.weight(1f),
-                )
-                HeroStatPill(
-                    label = "Cảnh báo",
-                    value = "$alertNodes",
-                    modifier = Modifier.weight(1f),
-                )
+                HeroStatPill(label = "Tổng kho", value = "$totalNodes", modifier = Modifier.weight(1f))
+                HeroStatPill(label = "Trực tuyến", value = "$onlineNodes", modifier = Modifier.weight(1f))
+                HeroStatPill(label = "Cảnh báo", value = "$alertNodes", modifier = Modifier.weight(1f))
             }
         }
     }
 }
 
 @Composable
-private fun HeroStatPill(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
+private fun HeroStatPill(label: String, value: String, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(14.dp),
         color = Color.White.copy(alpha = 0.16f),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-        ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
@@ -336,12 +266,13 @@ private fun HeroStatPill(
 
 @Composable
 private fun NodeCard(
-    node: NodeSummaryDto,
+    item: NodeDashboardItem,
     now: Instant,
     onClick: () -> Unit,
 ) {
-    val latest = node.latest
-    val isDanger = latest?.gasHigh == true || latest?.temperatureHigh == true || latest?.state == "ALARM"
+    val latest = item.latestTelemetry
+    val presence = item.presence
+    val isAlert = latest?.alertActive == true
 
     Card(
         modifier = Modifier
@@ -350,8 +281,8 @@ private fun NodeCard(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
-            width = if (isDanger) 1.5.dp else 1.dp,
-            color = if (isDanger) GranaryRed.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant,
+            width = if (isAlert) 1.5.dp else 1.dp,
+            color = if (isAlert) GranaryRed.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
@@ -382,22 +313,19 @@ private fun NodeCard(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = node.name ?: node.nodeId,
+                            text = item.node.name,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = listOfNotNull(node.nodeId, node.location).joinToString(" • "),
+                            text = listOfNotNull(item.node.nodeId, item.node.description).joinToString(" • "),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ConnectionStatusBadge(node.connectionStatus)
-                    FreshnessBadge(node.freshness)
-                }
+                PresenceBadge(online = presence?.online, observed = presence?.observed == true)
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -409,102 +337,98 @@ private fun NodeCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Chưa nhận được bản tin telemetry nào.",
+                        text = "Chưa có dữ liệu telemetry trong 24 giờ qua.",
                         style = MaterialTheme.typography.bodySmall,
                         color = GranarySlate,
                         modifier = Modifier.padding(12.dp),
                     )
                 }
             } else {
-                if (!latest.sensorOk) {
+                if (latest.alertActive) {
                     AlertInlineTag(
-                        text = "Cảm biến DHT báo lỗi (sensorOk = false)",
+                        text = "Cảnh báo vượt ngưỡng nhiệt độ / độ ẩm đang kích hoạt!",
                         color = GranaryRed,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
-                if (latest.mq2Ready == false) {
+                if (latest.outdoorTemperatureC == null) {
                     AlertInlineTag(
-                        text = "Cảm biến khí MQ-2 đang làm nóng (WARMUP 60s)...",
+                        text = "Cảm biến ngoài trời (DHT22) chưa có dữ liệu hoặc đang lỗi.",
                         color = GranaryAmber,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
-                if (latest.gasHigh == true || latest.temperatureHigh == true) {
-                    val reasons = buildList {
-                        if (latest.gasHigh == true) add("Khí/Khói vượt ngưỡng")
-                        if (latest.temperatureHigh == true) add("Nhiệt độ vượt ngưỡng")
-                    }.joinToString(" • ")
-                    AlertInlineTag(
-                        text = "NGUY HIỂM: $reasons",
-                        color = GranaryRed,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
 
-                // 3 color-coded sensor KPI tiles
+                // 3 KPI tiles: Indoor Temp, Indoor Humidity, Outdoor Temp/Hum
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     SensorKpiTile(
                         icon = Icons.Default.Thermostat,
-                        label = "Nhiệt độ",
-                        value = "${"%.1f".format(latest.temperature)}°C",
-                        accent = if (latest.temperatureHigh == true) GranaryRed else SensorTempColor,
+                        label = "Trong kho",
+                        value = "${"%.1f".format(latest.temperatureC)}°C",
+                        accent = if (latest.temperatureC >= 35.0) GranaryRed else SensorTempColor,
                         modifier = Modifier.weight(1f),
                     )
                     SensorKpiTile(
                         icon = Icons.Default.WaterDrop,
-                        label = "Độ ẩm",
-                        value = "${"%.1f".format(latest.humidity)}%",
-                        accent = SensorHumidityColor,
+                        label = "Độ ẩm kho",
+                        value = "${"%.1f".format(latest.humidityPct)}%",
+                        accent = if (latest.humidityPct >= 75.0) GranaryRed else SensorHumidityColor,
                         modifier = Modifier.weight(1f),
                     )
                     SensorKpiTile(
-                        icon = Icons.Default.Air,
-                        label = "Khí/Khói",
-                        value = "${latest.gas.toInt()}",
-                        accent = if (latest.gasHigh == true) GranaryRed else SensorGasColor,
+                        icon = Icons.Default.WbSunny,
+                        label = "Ngoài trời",
+                        value = if (latest.outdoorTemperatureC != null && latest.outdoorHumidityPct != null) {
+                            "${"%.0f".format(latest.outdoorTemperatureC)}°/${"%.0f".format(latest.outdoorHumidityPct)}%"
+                        } else {
+                            "--"
+                        },
+                        accent = SensorGasColor,
                         modifier = Modifier.weight(1f),
                     )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Actuator status strip
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ActuatorMiniChip(
                             icon = Icons.Default.Air,
-                            label = if (latest.fan == 1) "Quạt BẬT" else "Quạt TẮT",
-                            active = latest.fan == 1,
+                            label = if (latest.fanOn) "Quạt BẬT" else "Quạt TẮT",
+                            active = latest.fanOn,
                             activeColor = GranaryGreen,
                         )
                         ActuatorMiniChip(
-                            icon = Icons.Default.NotificationsActive,
-                            label = if (latest.buzzer == 1) "Còi KÊU" else "Còi TẮT",
-                            active = latest.buzzer == 1,
-                            activeColor = GranaryRed,
+                            icon = Icons.Default.Lightbulb,
+                            label = if (latest.ledOn) "LED BẬT" else "LED TẮT",
+                            active = latest.ledOn,
+                            activeColor = GranaryAmber,
                         )
+                        if (latest.buzzerOn) {
+                            ActuatorMiniChip(
+                                icon = Icons.Default.NotificationsActive,
+                                label = "Còi KÊU",
+                                active = true,
+                                activeColor = GranaryRed,
+                            )
+                        }
                     }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = if (latest.state == "ALARM") {
-                            GranaryRed.copy(alpha = 0.12f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
                         Text(
-                            text = "${latest.mode.uppercase()} • ${latest.state}",
+                            text = "${(latest.fanMode ?: "auto").uppercase()} • ${latest.intervalSec}s",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (latest.state == "ALARM") GranaryRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
@@ -534,19 +458,12 @@ private fun SensorKpiTile(
         shape = RoundedCornerShape(14.dp),
         color = accent.copy(alpha = 0.09f),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-        ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(15.dp),
-                )
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,
@@ -573,10 +490,7 @@ private fun ActuatorMiniChip(
 ) {
     val bg = if (active) activeColor.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh
     val fg = if (active) activeColor else MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = bg,
-    ) {
+    Surface(shape = RoundedCornerShape(10.dp), color = bg) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -605,42 +519,19 @@ private fun AlertInlineTag(text: String, color: Color) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Icon(
-                imageVector = Icons.Default.Warning,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = color,
-            )
+            Icon(Icons.Default.Warning, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+            Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = color)
         }
     }
 }
 
 @Composable
-private fun ConnectionStatusBadge(status: String?) {
-    if (status != "online" && status != "offline") return
-    val (label, color) = if (status == "online") "Online" to GranaryGreen else "Offline" to GranaryRed
-    StatusPill(label = label, color = color, showDot = true)
-}
-
-@Composable
-private fun FreshnessBadge(status: FreshnessStatus) {
-    val (label, color) = when (status) {
-        FreshnessStatus.FRESH -> "Mới" to GranaryGreen
-        FreshnessStatus.STALE -> "Cũ >30s" to GranaryAmber
-        FreshnessStatus.UNKNOWN -> "Chờ MQTT" to GranarySlate
-        FreshnessStatus.NO_TELEMETRY -> "Trống" to GranarySlate
+private fun PresenceBadge(online: Boolean?, observed: Boolean) {
+    val (label, color) = when {
+        !observed || online == null -> "Chưa rõ" to GranarySlate
+        online -> "Online" to GranaryGreen
+        else -> "Offline" to GranaryRed
     }
-    StatusPill(label = label, color = color, showDot = false)
-}
-
-@Composable
-private fun StatusPill(label: String, color: Color, showDot: Boolean) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = color.copy(alpha = 0.13f),
@@ -650,14 +541,12 @@ private fun StatusPill(label: String, color: Color, showDot: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            if (showDot) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(color),
-                )
-            }
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(color),
+            )
             Text(
                 text = label,
                 color = color,
@@ -666,17 +555,4 @@ private fun StatusPill(label: String, color: Color, showDot: Boolean) {
             )
         }
     }
-}
-
-private fun wsLabel(state: WsConnectionState): String = when (state) {
-    WsConnectionState.CONNECTED -> "Realtime trực tuyến"
-    WsConnectionState.CONNECTING -> "Đang kết nối WS..."
-    WsConnectionState.RECONNECTING -> "Đang kết nối lại..."
-    WsConnectionState.DISCONNECTED -> "Ngoại tuyến"
-}
-
-private fun wsColor(state: WsConnectionState): Color = when (state) {
-    WsConnectionState.CONNECTED -> GranaryGreen
-    WsConnectionState.CONNECTING, WsConnectionState.RECONNECTING -> GranaryAmber
-    WsConnectionState.DISCONNECTED -> GranarySlate
 }

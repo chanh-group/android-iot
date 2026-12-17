@@ -38,8 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chanhgroup.granaryiot.core.time.TimeFormatter
-import com.chanhgroup.granaryiot.data.model.ReadingDto
-import com.chanhgroup.granaryiot.data.model.ThresholdValuesDto
+import com.chanhgroup.granaryiot.data.model.TelemetryDto
 import com.chanhgroup.granaryiot.ui.theme.GranaryGreen
 import com.chanhgroup.granaryiot.ui.theme.GranaryRed
 import com.chanhgroup.granaryiot.ui.theme.GranarySlate
@@ -51,21 +50,33 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 enum class TelemetryMetric(val label: String, val unit: String) {
-    HUMIDITY("Độ ẩm", "%"),
-    TEMPERATURE("Nhiệt độ", "°C"),
-    GAS("Khí / Khói", ""),
+    HUMIDITY("Độ ẩm kho", "%"),
+    TEMPERATURE("Nhiệt độ kho", "°C"),
+    OUTDOOR_TEMP("Nhiệt độ ngoài", "°C"),
+    ABSOLUTE_HUMIDITY("Ẩm tuyệt đối", " g/m³"),
 }
 
 private data class ThresholdLine(val value: Double, val color: Color, val label: String)
 
 @Composable
 fun TelemetryLineChart(
-    readingsDesc: List<ReadingDto>,
+    telemetryAsc: List<TelemetryDto>,
     metric: TelemetryMetric,
-    thresholdsConfig: ThresholdValuesDto = ThresholdValuesDto(),
     modifier: Modifier = Modifier,
 ) {
-    if (readingsDesc.isEmpty()) {
+    val validPoints = remember(telemetryAsc, metric) {
+        telemetryAsc.mapNotNull { item ->
+            val v = when (metric) {
+                TelemetryMetric.HUMIDITY -> item.humidityPct
+                TelemetryMetric.TEMPERATURE -> item.temperatureC
+                TelemetryMetric.OUTDOOR_TEMP -> item.outdoorTemperatureC
+                TelemetryMetric.ABSOLUTE_HUMIDITY -> item.indoorAbsoluteHumidityGm3
+            }
+            v?.let { item to it }
+        }
+    }
+
+    if (validPoints.isEmpty()) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
@@ -75,7 +86,7 @@ fun TelemetryLineChart(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Chưa có dữ liệu lịch sử trong khoảng thời gian này.",
+                text = "Chưa có dữ liệu lịch sử cho chỉ số này trong khoảng thời gian đã chọn.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -83,30 +94,24 @@ fun TelemetryLineChart(
         return
     }
 
-    val ordered = readingsDesc.asReversed()
-    val values = ordered.map { reading ->
-        when (metric) {
-            TelemetryMetric.HUMIDITY -> reading.humidity
-            TelemetryMetric.TEMPERATURE -> reading.temperature
-            TelemetryMetric.GAS -> reading.gas
-        }
-    }
+    val values = validPoints.map { it.second }
     val lineColor = when (metric) {
         TelemetryMetric.HUMIDITY -> SensorHumidityColor
         TelemetryMetric.TEMPERATURE -> SensorTempColor
-        TelemetryMetric.GAS -> SensorGasColor
+        TelemetryMetric.OUTDOOR_TEMP -> SensorGasColor
+        TelemetryMetric.ABSOLUTE_HUMIDITY -> GranaryGreen
     }
+    // Firmware PROTOCOL.md v1.1.0 default warning thresholds: temp >= 35°C / <= 34°C, humidity >= 75% / <= 72%
     val thresholds = when (metric) {
         TelemetryMetric.HUMIDITY -> listOf(
-            ThresholdLine(thresholdsConfig.humOn, GranaryRed, "Mở quạt >${thresholdsConfig.humOn.toInt()}%"),
-            ThresholdLine(thresholdsConfig.humOff, GranaryGreen, "Tắt quạt <${thresholdsConfig.humOff.toInt()}%"),
+            ThresholdLine(75.0, GranaryRed, "Cảnh báo ≥75%"),
+            ThresholdLine(72.0, GranaryGreen, "Hồi phục ≤72%"),
         )
         TelemetryMetric.TEMPERATURE -> listOf(
-            ThresholdLine(thresholdsConfig.tempAlarm, GranaryRed, "Quá nhiệt ${thresholdsConfig.tempAlarm.toInt()}°C"),
+            ThresholdLine(35.0, GranaryRed, "Cảnh báo ≥35°C"),
+            ThresholdLine(34.0, GranaryGreen, "Hồi phục ≤34°C"),
         )
-        TelemetryMetric.GAS -> listOf(
-            ThresholdLine(thresholdsConfig.gasAlarm.toDouble(), GranaryRed, "Ngưỡng khí ${thresholdsConfig.gasAlarm}"),
-        )
+        TelemetryMetric.OUTDOOR_TEMP, TelemetryMetric.ABSOLUTE_HUMIDITY -> emptyList()
     }
 
     val rawMin = values.min()
@@ -115,11 +120,10 @@ fun TelemetryLineChart(
     val yMax = max(rawMax, thresholds.maxOfOrNull { it.value } ?: rawMax) * 1.06
     val span = (yMax - yMin).takeIf { it > 0.001 } ?: 1.0
     val gridColor = MaterialTheme.colorScheme.outlineVariant
-    var selectedIndex by remember(ordered.size, metric) { mutableStateOf<Int?>(null) }
+    var selectedIndex by remember(validPoints.size, metric) { mutableStateOf<Int?>(null) }
 
-    val activeIdx = selectedIndex?.coerceIn(0, ordered.lastIndex)
-    val activeReading = activeIdx?.let { ordered[it] }
-    val activeValue = activeIdx?.let { values[it] }
+    val activeIdx = selectedIndex?.coerceIn(0, validPoints.lastIndex)
+    val activePair = activeIdx?.let { validPoints[it] }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -137,8 +141,8 @@ fun TelemetryLineChart(
                 color = lineColor.copy(alpha = 0.12f),
             ) {
                 Text(
-                    text = if (activeValue != null && activeReading != null) {
-                        "${formatMetric(activeValue, metric)} • ${TimeFormatter.formatLocal(activeReading.receivedAt)}"
+                    text = if (activePair != null) {
+                        "${formatMetric(activePair.second, metric)} • ${TimeFormatter.formatLocal(activePair.first.receivedAt)}"
                     } else {
                         "Mới nhất: ${formatMetric(values.last(), metric)}"
                     },
@@ -187,7 +191,6 @@ fun TelemetryLineChart(
             val h = size.height
             val dashEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
 
-            // Subtle horizontal reference gridlines
             for (i in 1..3) {
                 val gy = h * (i / 4f)
                 drawLine(
@@ -198,7 +201,6 @@ fun TelemetryLineChart(
                 )
             }
 
-            // Threshold dashed lines
             thresholds.forEach { threshold ->
                 val ratio = ((threshold.value - yMin) / span).toFloat().coerceIn(0f, 1f)
                 val y = h - ratio * h
@@ -213,11 +215,7 @@ fun TelemetryLineChart(
 
             if (values.size == 1) {
                 val ratio = ((values[0] - yMin) / span).toFloat()
-                drawCircle(
-                    color = lineColor,
-                    radius = 7f,
-                    center = Offset(w / 2f, h - ratio * h),
-                )
+                drawCircle(color = lineColor, radius = 7f, center = Offset(w / 2f, h - ratio * h))
             } else {
                 val points = values.mapIndexed { idx, value ->
                     val x = idx.toFloat() / (values.size - 1) * w
@@ -225,7 +223,6 @@ fun TelemetryLineChart(
                     Offset(x, h - ratio * h)
                 }
 
-                // Smooth cubic Bézier spline path
                 val linePath = Path().apply {
                     moveTo(points.first().x, points.first().y)
                     for (i in 0 until points.lastIndex) {
@@ -236,7 +233,6 @@ fun TelemetryLineChart(
                     }
                 }
 
-                // Soft vertical gradient fill under the spline
                 val fillPath = Path().apply {
                     addPath(linePath)
                     lineTo(points.last().x, h)
@@ -246,22 +242,17 @@ fun TelemetryLineChart(
                 drawPath(
                     path = fillPath,
                     brush = Brush.verticalGradient(
-                        colors = listOf(
-                            lineColor.copy(alpha = 0.28f),
-                            lineColor.copy(alpha = 0.02f),
-                        ),
+                        colors = listOf(lineColor.copy(alpha = 0.28f), lineColor.copy(alpha = 0.02f)),
                         startY = 0f,
                         endY = h,
                     ),
                 )
-
                 drawPath(
                     path = linePath,
                     color = lineColor,
                     style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
 
-                // Active scrubber or latest point glow
                 val highlightIdx = activeIdx ?: points.lastIndex
                 val pt = points[highlightIdx]
                 if (activeIdx != null) {
@@ -283,39 +274,41 @@ fun TelemetryLineChart(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = TimeFormatter.formatLocal(ordered.first().receivedAt),
+                text = TimeFormatter.formatLocal(validPoints.first().first.receivedAt),
                 style = MaterialTheme.typography.labelSmall,
                 color = GranarySlate,
             )
             Text(
-                text = TimeFormatter.formatLocal(ordered.last().receivedAt),
+                text = TimeFormatter.formatLocal(validPoints.last().first.receivedAt),
                 style = MaterialTheme.typography.labelSmall,
                 color = GranarySlate,
             )
         }
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            thresholds.forEach { threshold ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(threshold.color),
-                    )
-                    Text(
-                        text = threshold.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = threshold.color,
-                        fontWeight = FontWeight.Medium,
-                    )
+        if (thresholds.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                thresholds.forEach { threshold ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(threshold.color),
+                        )
+                        Text(
+                            text = threshold.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = threshold.color,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
                 }
             }
         }
@@ -323,6 +316,6 @@ fun TelemetryLineChart(
 }
 
 private fun formatMetric(value: Double, metric: TelemetryMetric): String = when (metric) {
-    TelemetryMetric.GAS -> "${value.toInt()}"
+    TelemetryMetric.ABSOLUTE_HUMIDITY -> "${"%.2f".format(value)}${metric.unit}"
     else -> "${"%.1f".format(value)}${metric.unit}"
 }

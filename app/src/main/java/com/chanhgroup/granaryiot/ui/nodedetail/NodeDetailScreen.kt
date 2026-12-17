@@ -2,6 +2,7 @@ package com.chanhgroup.granaryiot.ui.nodedetail
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -22,16 +24,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.NetworkPing
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Thermostat
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -67,12 +68,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.chanhgroup.granaryiot.core.time.TimeFormatter
-import com.chanhgroup.granaryiot.data.model.CommandDto
-import com.chanhgroup.granaryiot.data.model.CommandPublishStatus
-import com.chanhgroup.granaryiot.data.model.CommandResult
-import com.chanhgroup.granaryiot.data.model.ControlCommandDto
-import com.chanhgroup.granaryiot.data.model.NodeThresholdsDto
-import com.chanhgroup.granaryiot.data.model.ThresholdValuesDto
 import com.chanhgroup.granaryiot.ui.components.TelemetryLineChart
 import com.chanhgroup.granaryiot.ui.components.TelemetryMetric
 import com.chanhgroup.granaryiot.ui.theme.GranaryAmber
@@ -106,10 +101,16 @@ fun NodeDetailScreen(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold,
                         )
+                        val presence = state.presence
+                        val subtitle = when {
+                            presence?.online == true -> "Trực tuyến • FW ${presence.firmware ?: "?"} • ${presence.ip ?: ""}"
+                            presence?.online == false -> "Ngoại tuyến (${presence.reason ?: "offline"})"
+                            else -> "Chi tiết cảm biến & điều khiển"
+                        }
                         Text(
-                            text = "Chi tiết cảm biến & điều khiển",
+                            text = subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (presence?.online == true) GranaryGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 },
@@ -126,7 +127,7 @@ fun NodeDetailScreen(
             )
         },
     ) { padding ->
-        if (state.loading && state.latest == null && state.readings.isEmpty()) {
+        if (state.loading && state.latest == null && state.telemetryAsc.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -162,17 +163,18 @@ fun NodeDetailScreen(
                 }
             }
 
+            // Dual DHT22 latest metrics card
             item {
                 SectionCard {
                     Text(
-                        text = "Số liệu mới nhất",
+                        text = "Cảm biến Trong kho & Ngoài trời",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     val latest = state.latest
                     if (latest == null) {
-                        Text("Chưa có dữ liệu telemetry.", color = GranarySlate)
+                        Text("Chưa có dữ liệu telemetry trong khoảng thời gian này.", color = GranarySlate)
                     } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -180,65 +182,87 @@ fun NodeDetailScreen(
                         ) {
                             DetailKpiTile(
                                 icon = Icons.Default.Thermostat,
-                                label = "Nhiệt độ",
-                                value = "${"%.1f".format(latest.temperature)}°C",
-                                accent = if (latest.temperatureHigh == true) GranaryRed else SensorTempColor,
+                                label = "Nhiệt độ kho",
+                                value = "${"%.1f".format(latest.temperatureC)}°C",
+                                accent = if (latest.temperatureC >= 35.0) GranaryRed else SensorTempColor,
                                 modifier = Modifier.weight(1f),
                             )
                             DetailKpiTile(
                                 icon = Icons.Default.WaterDrop,
-                                label = "Độ ẩm",
-                                value = "${"%.1f".format(latest.humidity)}%",
+                                label = "Độ ẩm kho",
+                                value = "${"%.1f".format(latest.humidityPct)}%",
+                                accent = if (latest.humidityPct >= 75.0) GranaryRed else SensorHumidityColor,
+                                modifier = Modifier.weight(1f),
+                            )
+                            DetailKpiTile(
+                                icon = Icons.Default.Air,
+                                label = "AH trong kho",
+                                value = latest.indoorAbsoluteHumidityGm3?.let { "${"%.1f".format(it)} g/m³" } ?: "--",
+                                accent = GranaryGreen,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            DetailKpiTile(
+                                icon = Icons.Default.WbSunny,
+                                label = "Nhiệt độ ngoài",
+                                value = latest.outdoorTemperatureC?.let { "${"%.1f".format(it)}°C" } ?: "Lỗi / --",
+                                accent = SensorGasColor,
+                                modifier = Modifier.weight(1f),
+                            )
+                            DetailKpiTile(
+                                icon = Icons.Default.WaterDrop,
+                                label = "Độ ẩm ngoài",
+                                value = latest.outdoorHumidityPct?.let { "${"%.1f".format(it)}%" } ?: "Lỗi / --",
                                 accent = SensorHumidityColor,
                                 modifier = Modifier.weight(1f),
                             )
                             DetailKpiTile(
                                 icon = Icons.Default.Air,
-                                label = "Khí/Khói",
-                                value = "${latest.gas.toInt()}",
-                                accent = if (latest.gasHigh == true) GranaryRed else SensorGasColor,
+                                label = "AH ngoài trời",
+                                value = latest.outdoorAbsoluteHumidityGm3?.let { "${"%.1f".format(it)} g/m³" } ?: "--",
+                                accent = GranarySlate,
                                 modifier = Modifier.weight(1f),
                             )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             InfoTag(
-                                text = "DHT: ${if (latest.sensorOk) "OK" else "LỖI"}",
-                                color = if (latest.sensorOk) GranaryGreen else GranaryRed,
+                                text = "Quạt: ${fanStatusLabel(latest.fanStatus)}",
+                                color = if (latest.fanOn) GranaryGreen else GranarySlate,
                             )
                             InfoTag(
-                                text = "RSSI: ${latest.rssi.toInt()} dBm",
-                                color = GranarySlate,
+                                text = "Còi: ${if (latest.buzzerOn) "KÊU" else "TẮT"}",
+                                color = if (latest.buzzerOn) GranaryRed else GranarySlate,
                             )
                             InfoTag(
-                                text = "Uptime: ${latest.uptime.toInt()}s",
+                                text = "Chu kỳ: ${latest.intervalSec}s",
+                                color = GranaryGreen,
+                            )
+                            InfoTag(
+                                text = "Uptime: ${latest.uptimeMs / 1000}s",
                                 color = GranarySlate,
                             )
                         }
-                        if (latest.mq2Ready == false) {
+                        if (latest.alertActive) {
                             Spacer(modifier = Modifier.height(8.dp))
                             InlineBanner(
-                                text = "MQ-2 đang làm nóng (WARMUP) — tạm bỏ qua báo động khí.",
-                                color = GranaryAmber,
-                            )
-                        }
-                        if (latest.gasHigh == true || latest.temperatureHigh == true) {
-                            val flags = buildList {
-                                if (latest.gasHigh == true) add("KHÍ/KHÓI CAO")
-                                if (latest.temperatureHigh == true) add("QUÁ NHIỆT")
-                            }.joinToString(" • ")
-                            Spacer(modifier = Modifier.height(8.dp))
-                            InlineBanner(
-                                text = "CẢNH BÁO AN TOÀN: $flags",
+                                text = "CẢNH BÁO: Kho đang vượt ngưỡng nhiệt độ (≥35°C) hoặc độ ẩm (≥75%)!",
                                 color = GranaryRed,
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Nhận lúc: ${TimeFormatter.formatLocal(latest.receivedAt)}",
+                            text = "Nhận lúc: ${TimeFormatter.formatLocal(latest.receivedAt)} (seq #${latest.seq})",
                             style = MaterialTheme.typography.labelSmall,
                             color = GranarySlate,
                         )
@@ -246,6 +270,7 @@ fun NodeDetailScreen(
                 }
             }
 
+            // History chart card
             item {
                 SectionCard {
                     Text(
@@ -254,7 +279,12 @@ fun NodeDetailScreen(
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         HistoryRange.entries.forEach { range ->
                             FilterChip(
                                 selected = state.selectedRange == range,
@@ -263,7 +293,12 @@ fun NodeDetailScreen(
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         TelemetryMetric.entries.forEach { metric ->
                             FilterChip(
                                 selected = state.selectedMetric == metric,
@@ -274,51 +309,37 @@ fun NodeDetailScreen(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     TelemetryLineChart(
-                        readingsDesc = state.readings,
+                        telemetryAsc = state.telemetryAsc,
                         metric = state.selectedMetric,
-                        thresholdsConfig = state.thresholds?.desired ?: ThresholdValuesDto(),
                     )
-                    if (state.nextCursor != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
-                            onClick = viewModel::loadMoreHistory,
-                            enabled = !state.loadingMoreHistory,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(if (state.loadingMoreHistory) "Đang tải..." else "Tải thêm dữ liệu cũ hơn")
-                        }
-                    }
                 }
             }
 
+            // Actuator Control Card (Fan Auto/Manual + LED + Ping)
             item {
                 ControlCard(
-                    currentMode = state.latest?.mode ?: "auto",
-                    currentFan = state.latest?.fan ?: 0,
-                    currentBuzzer = state.latest?.buzzer ?: 0,
-                    controlInFlight = state.controlInFlight,
-                    activeCommand = state.activeControlCommand,
-                    controlMessage = state.controlMessage,
-                    onSendControl = viewModel::sendControl,
+                    currentMode = state.latest?.fanMode ?: state.presence?.fanMode ?: "auto",
+                    currentFanOn = state.latest?.fanOn == true,
+                    currentFanStatus = state.latest?.fanStatus,
+                    currentLedOn = state.latest?.ledOn == true,
+                    inFlight = state.commandInFlight,
+                    message = state.commandMessage,
+                    success = state.commandSuccess,
+                    onSetFanAuto = viewModel::sendFanAuto,
+                    onSetFanManual = viewModel::sendFanManual,
+                    onSetLed = viewModel::sendLed,
+                    onPing = viewModel::sendPing,
                 )
             }
 
+            // Telemetry Interval Config Card (5..30s)
             item {
-                ThresholdsCard(
-                    thresholds = state.thresholds,
-                    saving = state.savingThresholds,
-                    message = state.thresholdsMessage,
-                    onUpdateThresholds = viewModel::updateThresholds,
-                )
-            }
-
-            item {
-                PingCommandCard(
-                    pingInFlight = state.pingInFlight,
-                    command = state.activeCommand,
-                    pingError = state.pingError,
-                    onSendPing = viewModel::sendPing,
+                IntervalConfigCard(
+                    appliedIntervalSec = state.latest?.intervalSec ?: state.presence?.intervalSec ?: 10,
+                    saving = state.savingConfig,
+                    message = state.configMessage,
+                    success = state.configSuccess,
+                    onUpdateInterval = viewModel::updateIntervalSec,
                 )
             }
 
@@ -331,7 +352,7 @@ fun NodeDetailScreen(
                         .height(48.dp),
                 ) {
                     Icon(Icons.Default.Warning, contentDescription = null)
-                    Text("  Xem cảnh báo của kho ${state.nodeId}")
+                    Text("  Xem lịch sử cảnh báo của ${state.nodeId}")
                 }
             }
         }
@@ -371,21 +392,18 @@ private fun DetailKpiTile(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
                 Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(modifier = Modifier.height(4.dp))
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold)
         }
     }
 }
 
 @Composable
 private fun InfoTag(text: String, color: Color) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = color.copy(alpha = 0.1f),
-    ) {
+    Surface(shape = RoundedCornerShape(8.dp), color = color.copy(alpha = 0.1f)) {
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
@@ -417,12 +435,16 @@ private fun InlineBanner(text: String, color: Color) {
 @Composable
 private fun ControlCard(
     currentMode: String,
-    currentFan: Int,
-    currentBuzzer: Int,
-    controlInFlight: Boolean,
-    activeCommand: ControlCommandDto?,
-    controlMessage: String?,
-    onSendControl: (mode: String, fan: Int?, buzzer: Int?) -> Unit,
+    currentFanOn: Boolean,
+    currentFanStatus: String?,
+    currentLedOn: Boolean,
+    inFlight: Boolean,
+    message: String?,
+    success: Boolean,
+    onSetFanAuto: () -> Unit,
+    onSetFanManual: (Boolean) -> Unit,
+    onSetLed: (Boolean) -> Unit,
+    onPing: () -> Unit,
 ) {
     val isAuto = currentMode.equals("auto", ignoreCase = true)
     SectionCard {
@@ -432,7 +454,7 @@ private fun ControlCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Điều khiển Quạt & Còi",
+                text = "Điều khiển Quạt & Đèn LED",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
@@ -451,7 +473,6 @@ private fun ControlCard(
         }
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Segmented-style mode switch
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -463,64 +484,65 @@ private fun ControlCard(
             ModeTabButton(
                 label = "Tự động (Auto)",
                 selected = isAuto,
-                enabled = !controlInFlight,
-                onClick = { onSendControl("auto", null, null) },
+                enabled = !inFlight,
+                onClick = onSetFanAuto,
                 modifier = Modifier.weight(1f),
             )
             ModeTabButton(
                 label = "Thủ công (Manual)",
                 selected = !isAuto,
-                enabled = !controlInFlight,
-                onClick = { onSendControl("manual", currentFan, currentBuzzer) },
+                enabled = !inFlight,
+                onClick = { onSetFanManual(currentFanOn) },
                 modifier = Modifier.weight(1f),
             )
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Fan control row
         ActuatorControlRow(
             icon = Icons.Default.Air,
-            title = "Quạt thông gió",
-            isOn = currentFan == 1,
+            title = "Quạt hút xả",
+            subtitle = "${if (currentFanOn) "Đang BẬT" else "Đang TẮT"} • ${fanStatusLabel(currentFanStatus)}",
+            isOn = currentFanOn,
             activeColor = GranaryGreen,
-            onLabel = "Bật",
-            offLabel = "Tắt",
-            enabled = !controlInFlight,
-            onTurnOn = { onSendControl("manual", 1, null) },
-            onTurnOff = { onSendControl("manual", 0, null) },
+            enabled = !inFlight,
+            onTurnOn = { onSetFanManual(true) },
+            onTurnOff = { onSetFanManual(false) },
         )
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Buzzer control row
         ActuatorControlRow(
-            icon = if (currentBuzzer == 1) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
-            title = "Còi báo động",
-            isOn = currentBuzzer == 1,
-            activeColor = GranaryRed,
-            onLabel = "Bật",
-            offLabel = "Tắt",
-            enabled = !controlInFlight,
-            onTurnOn = { onSendControl("manual", null, 1) },
-            onTurnOff = { onSendControl("manual", null, 0) },
+            icon = Icons.Default.Lightbulb,
+            title = "Đèn LED trạng thái",
+            subtitle = if (currentLedOn) "Đang BẬT" else "Đang TẮT",
+            isOn = currentLedOn,
+            activeColor = GranaryAmber,
+            enabled = !inFlight,
+            onTurnOn = { onSetLed(true) },
+            onTurnOff = { onSetLed(false) },
         )
 
-        if (controlInFlight) {
-            Spacer(modifier = Modifier.height(10.dp))
-            InlineBanner(
-                text = "Đang gửi lệnh và chờ node xác nhận (cmd_ack)...",
-                color = GranaryAmber,
-            )
+        Spacer(modifier = Modifier.height(10.dp))
+
+        OutlinedButton(
+            onClick = onPing,
+            enabled = !inFlight,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Default.NetworkPing, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text("  Gửi lệnh Ping kiểm tra Node")
         }
 
-        controlMessage?.let { msg ->
+        if (inFlight) {
             Spacer(modifier = Modifier.height(10.dp))
-            val msgColor = when (activeCommand?.result) {
-                "applied" -> GranaryGreen
-                else -> GranaryRed
-            }
-            InlineBanner(text = msg, color = msgColor)
+            InlineBanner(text = "Đang gửi lệnh tới node...", color = GranaryAmber)
+        }
+
+        message?.let { msg ->
+            Spacer(modifier = Modifier.height(10.dp))
+            InlineBanner(text = msg, color = if (success) GranaryGreen else GranaryRed)
         }
     }
 }
@@ -564,10 +586,9 @@ private fun ModeTabButton(
 private fun ActuatorControlRow(
     icon: ImageVector,
     title: String,
+    subtitle: String,
     isOn: Boolean,
     activeColor: Color,
-    onLabel: String,
-    offLabel: String,
     enabled: Boolean,
     onTurnOn: () -> Unit,
     onTurnOff: () -> Unit,
@@ -601,10 +622,9 @@ private fun ActuatorControlRow(
                 Column {
                     Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = if (isOn) "Đang BẬT" else "Đang TẮT",
+                        text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = if (isOn) activeColor else GranarySlate,
-                        fontWeight = if (isOn) FontWeight.Bold else FontWeight.Normal,
                     )
                 }
             }
@@ -617,18 +637,18 @@ private fun ActuatorControlRow(
                         containerColor = if (isOn) activeColor else MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = if (isOn) Color.White else MaterialTheme.colorScheme.onSurface,
                     ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Icon(Icons.Default.PowerSettingsNew, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Text(" $onLabel", style = MaterialTheme.typography.labelMedium)
+                    Text(" Bật", style = MaterialTheme.typography.labelMedium)
                 }
                 OutlinedButton(
                     onClick = onTurnOff,
                     enabled = enabled,
                     shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text(offLabel, style = MaterialTheme.typography.labelMedium)
+                    Text("Tắt", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -636,14 +656,14 @@ private fun ActuatorControlRow(
 }
 
 @Composable
-private fun ThresholdsCard(
-    thresholds: NodeThresholdsDto?,
+private fun IntervalConfigCard(
+    appliedIntervalSec: Int,
     saving: Boolean,
     message: String?,
-    onUpdateThresholds: (humOn: Double, humOff: Double, tempAlarm: Double, gasAlarm: Int) -> Unit,
+    success: Boolean,
+    onUpdateInterval: (Int) -> Unit,
 ) {
-    val desired = thresholds?.desired ?: ThresholdValuesDto()
-    var showEditDialog by remember { mutableStateOf(false) }
+    var showDialog by remember { mutableStateOf(false) }
 
     SectionCard {
         Row(
@@ -660,52 +680,36 @@ private fun ThresholdsCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        Icons.Default.Tune,
+                        Icons.Default.Schedule,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp),
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Ngưỡng cảnh báo & quạt",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
+                Column {
+                    Text(
+                        text = "Chu kỳ gửi Telemetry",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Đang áp dụng: ${appliedIntervalSec} giây (5–30s)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GranaryGreen,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
             FilledTonalButton(
-                onClick = { showEditDialog = true },
+                onClick = { showDialog = true },
                 enabled = !saving,
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             ) {
                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(15.dp))
-                Text(" Sửa", style = MaterialTheme.typography.labelMedium)
+                Text(" Tùy chỉnh", style = MaterialTheme.typography.labelMedium)
             }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        val (syncText, syncColor) = when (thresholds?.syncStatus) {
-            "applied" -> "Đã đồng bộ trên node (v${thresholds.appliedVersion ?: desired.version})" to GranaryGreen
-            "pending" -> "Đang chờ node xác nhận (v${desired.version})" to GranaryAmber
-            else -> "Ngưỡng mặc định firmware" to GranarySlate
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(syncColor),
-            )
-            Text(
-                text = syncText,
-                style = MaterialTheme.typography.labelSmall,
-                color = syncColor,
-                fontWeight = FontWeight.SemiBold,
-            )
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -713,213 +717,72 @@ private fun ThresholdsCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ThresholdMiniTile("Bật quạt", "${"%.0f".format(desired.humOn)}%", SensorHumidityColor, Modifier.weight(1f))
-            ThresholdMiniTile("Tắt quạt", "${"%.0f".format(desired.humOff)}%", GranaryGreen, Modifier.weight(1f))
-            ThresholdMiniTile("Quá nhiệt", "${"%.0f".format(desired.tempAlarm)}°C", SensorTempColor, Modifier.weight(1f))
-            ThresholdMiniTile("Khí/Khói", "${desired.gasAlarm}", SensorGasColor, Modifier.weight(1f))
+            listOf(5, 10, 15, 30).forEach { preset ->
+                FilterChip(
+                    selected = appliedIntervalSec == preset,
+                    onClick = { onUpdateInterval(preset) },
+                    enabled = !saving,
+                    label = { Text("${preset}s") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
         message?.let { msg ->
             Spacer(modifier = Modifier.height(10.dp))
-            InlineBanner(
-                text = msg,
-                color = if (msg.startsWith("Đã gửi")) GranaryGreen else GranaryRed,
-            )
+            InlineBanner(text = msg, color = if (success) GranaryGreen else GranaryRed)
         }
     }
 
-    if (showEditDialog) {
-        EditThresholdsDialog(
-            initial = desired,
-            onDismiss = { showEditDialog = false },
-            onConfirm = { humOn, humOff, tempAlarm, gasAlarm ->
-                showEditDialog = false
-                onUpdateThresholds(humOn, humOff, tempAlarm, gasAlarm)
+    if (showDialog) {
+        var text by remember(appliedIntervalSec) { mutableStateOf(appliedIntervalSec.toString()) }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showDialog = false },
+            title = { Text("Đổi chu kỳ gửi telemetry", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = text,
+                        onValueChange = { text = it; err = null },
+                        label = { Text("Số giây (5 – 30)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(12.dp),
+                        singleLine = true,
+                    )
+                    err?.let { Text(it, color = GranaryRed, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val value = text.trim().toIntOrNull()
+                        if (value == null || value !in 5..30) {
+                            err = "Vui lòng nhập số nguyên từ 5 đến 30."
+                        } else {
+                            showDialog = false
+                            onUpdateInterval(value)
+                        }
+                    },
+                ) {
+                    Text("Lưu & Gửi Node")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDialog = false }) { Text("Hủy") }
             },
         )
     }
 }
 
-@Composable
-private fun ThresholdMiniTile(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
-        color = accent.copy(alpha = 0.08f),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(value, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = accent)
-        }
-    }
-}
-
-@Composable
-private fun EditThresholdsDialog(
-    initial: ThresholdValuesDto,
-    onDismiss: () -> Unit,
-    onConfirm: (humOn: Double, humOff: Double, tempAlarm: Double, gasAlarm: Int) -> Unit,
-) {
-    var humOnText by remember(initial) { mutableStateOf(initial.humOn.toString()) }
-    var humOffText by remember(initial) { mutableStateOf(initial.humOff.toString()) }
-    var tempAlarmText by remember(initial) { mutableStateOf(initial.tempAlarm.toString()) }
-    var gasAlarmText by remember(initial) { mutableStateOf(initial.gasAlarm.toString()) }
-    var inputError by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Cập nhật ngưỡng cảm biến", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = humOnText,
-                    onValueChange = { humOnText = it },
-                    label = { Text("Độ ẩm bật quạt (hum_on %)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = humOffText,
-                    onValueChange = { humOffText = it },
-                    label = { Text("Độ ẩm tắt quạt (hum_off %)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = tempAlarmText,
-                    onValueChange = { tempAlarmText = it },
-                    label = { Text("Ngưỡng quá nhiệt (°C)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    shape = RoundedCornerShape(12.dp),
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = gasAlarmText,
-                    onValueChange = { gasAlarmText = it },
-                    label = { Text("Ngưỡng khí/khói (ADC)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(12.dp),
-                    singleLine = true,
-                )
-                inputError?.let { err ->
-                    Text(err, color = GranaryRed, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val humOn = humOnText.trim().toDoubleOrNull()
-                    val humOff = humOffText.trim().toDoubleOrNull()
-                    val tempAlarm = tempAlarmText.trim().toDoubleOrNull()
-                    val gasAlarm = gasAlarmText.trim().toIntOrNull()
-                    if (humOn == null || humOff == null || tempAlarm == null || gasAlarm == null) {
-                        inputError = "Vui lòng nhập đầy đủ số hợp lệ."
-                    } else if (humOff >= humOn) {
-                        inputError = "Độ ẩm tắt quạt phải nhỏ hơn độ ẩm bật quạt."
-                    } else {
-                        onConfirm(humOn, humOff, tempAlarm, gasAlarm)
-                    }
-                },
-            ) {
-                Text("Lưu & Gửi Node")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Hủy")
-            }
-        },
-    )
-}
-
-@Composable
-private fun PingCommandCard(
-    pingInFlight: Boolean,
-    command: CommandDto?,
-    pingError: String?,
-    onSendPing: () -> Unit,
-) {
-    SectionCard {
-        Text(
-            text = "Kiểm tra kết nối Node (Mock Ping)",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "Gửi lệnh ping qua MQTT QoS 1 và chờ node phản hồi pong (tối đa 30s).",
-            style = MaterialTheme.typography.bodySmall,
-            color = GranarySlate,
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        Button(
-            onClick = onSendPing,
-            enabled = !pingInFlight,
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp),
-        ) {
-            Icon(Icons.Default.NetworkPing, contentDescription = null)
-            Text(if (pingInFlight) "  Đang chờ phản hồi..." else "  Gửi lệnh Ping")
-        }
-
-        pingError?.let { err ->
-            Spacer(modifier = Modifier.height(8.dp))
-            InlineBanner(text = err, color = GranaryRed)
-        }
-
-        command?.let { cmd ->
-            Spacer(modifier = Modifier.height(10.dp))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Command ID: ${cmd.commandId}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = GranarySlate,
-                    )
-                    val pubColor = when (cmd.publishStatus) {
-                        CommandPublishStatus.PUBLISHED -> GranaryGreen
-                        CommandPublishStatus.PUBLISH_FAILED -> GranaryRed
-                        else -> GranaryAmber
-                    }
-                    val resColor = when (cmd.result) {
-                        CommandResult.PONG -> GranaryGreen
-                        CommandResult.UNKNOWN -> GranaryRed
-                        CommandResult.PENDING -> GranaryAmber
-                    }
-                    Text(
-                        text = "Broker (publish_status): ${cmd.publishStatus.name}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = pubColor,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = "Node (result): ${cmd.result.name}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = resColor,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    cmd.respondedAt?.let {
-                        Text(
-                            text = "Thời điểm pong: ${TimeFormatter.formatLocal(it)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = GranarySlate,
-                        )
-                    }
-                }
-            }
-        }
-    }
+private fun fanStatusLabel(status: String?): String = when (status) {
+    "idle" -> "Chờ (ổn định)"
+    "on_humidity" -> "Đang hút ẩm"
+    "on_temperature" -> "Đang làm mát"
+    "blocked_outdoor_humid" -> "Chặn: ngoài trời ẩm hơn"
+    "blocked_outdoor_warm" -> "Chặn: ngoài trời nóng hơn"
+    "blocked_sensor_fault" -> "Tắt an toàn: lỗi cảm biến"
+    "on_manual" -> "Bật thủ công"
+    "off_manual" -> "Tắt thủ công"
+    else -> status ?: "Chưa rõ"
 }

@@ -2,42 +2,49 @@ package com.chanhgroup.granaryiot.ui.alerts
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.chanhgroup.granaryiot.core.network.RealtimeEventSource
-import com.chanhgroup.granaryiot.data.model.AlertDto
-import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
-import com.chanhgroup.granaryiot.data.model.RealtimeEvent
-import com.chanhgroup.granaryiot.data.remote.ApiException
+import com.chanhgroup.granaryiot.data.model.NodeAccessDto
+import com.chanhgroup.granaryiot.data.model.NodeAlertDto
 import com.chanhgroup.granaryiot.data.repository.GranaryRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class AlertFilterStatus(val label: String, val queryValue: String?) {
+enum class AlertSeverityFilter(val label: String, val severityValue: String?) {
     ALL("Tất cả", null),
-    OPEN("Đang mở", "open"),
-    ACK("Đã xác nhận", "ack"),
-    RESOLVED("Đã hồi phục", "resolved"),
+    WARNING("Vượt ngưỡng", "warning"),
+    ERROR("Lỗi cảm biến", "error"),
+    INFO("Hồi phục", "info"),
 }
+
+data class AlertListItem(
+    val nodeId: String,
+    val alert: NodeAlertDto,
+)
 
 data class AlertsUiState(
     val loading: Boolean = true,
     val refreshing: Boolean = false,
-    val loadingMore: Boolean = false,
-    val ackingAlertIds: Set<String> = emptySet(),
-    val selectedStatus: AlertFilterStatus = AlertFilterStatus.ALL,
+    val selectedSeverity: AlertSeverityFilter = AlertSeverityFilter.ALL,
     val selectedNodeId: String? = null,
-    val availableNodes: List<NodeSummaryDto> = emptyList(),
-    val items: List<AlertDto> = emptyList(),
-    val nextCursor: String? = null,
-    val snackbarMessage: String? = null,
+    val availableNodes: List<NodeAccessDto> = emptyList(),
+    val allItems: List<AlertListItem> = emptyList(),
     val errorMessage: String? = null,
-)
+) {
+    val visibleItems: List<AlertListItem>
+        get() = allItems.filter { item ->
+            val sevMatch = selectedSeverity.severityValue == null || item.alert.severity == selectedSeverity.severityValue
+            val nodeMatch = selectedNodeId == null || item.nodeId == selectedNodeId
+            sevMatch && nodeMatch
+        }
+}
 
 class AlertsViewModel(
     private val repository: GranaryRepository,
-    private val realtimeClient: RealtimeEventSource,
     initialNodeId: String? = null,
 ) : ViewModel() {
 
@@ -45,148 +52,60 @@ class AlertsViewModel(
     val uiState: StateFlow<AlertsUiState> = _uiState.asStateFlow()
 
     init {
-        observeRealtime()
-        loadNodesForFilter()
         loadAlerts(initial = true)
     }
 
-    private fun loadNodesForFilter() {
-        viewModelScope.launch {
-            runCatching { repository.fetchNodes() }
-                .onSuccess { nodes -> _uiState.update { it.copy(availableNodes = nodes) } }
-        }
-    }
-
-    private fun observeRealtime() {
-        viewModelScope.launch {
-            realtimeClient.events.collect { event ->
-                if (event is RealtimeEvent.Alert) {
-                    loadAlerts(initial = false)
-                }
-            }
-        }
-        viewModelScope.launch {
-            realtimeClient.resyncSignals.collect {
-                loadAlerts(initial = false)
-            }
-        }
-    }
-
-    fun selectStatus(filter: AlertFilterStatus) {
-        _uiState.update { it.copy(selectedStatus = filter) }
-        loadAlerts(initial = true)
+    fun selectSeverity(filter: AlertSeverityFilter) {
+        _uiState.update { it.copy(selectedSeverity = filter) }
     }
 
     fun selectNodeFilter(nodeId: String?) {
         _uiState.update { it.copy(selectedNodeId = nodeId) }
-        loadAlerts(initial = true)
     }
 
     fun refresh() {
         loadAlerts(initial = false)
     }
 
-    fun clearSnackbar() {
-        _uiState.update { it.copy(snackbarMessage = null) }
-    }
-
-    fun loadMore() {
-        val cursor = _uiState.value.nextCursor ?: return
-        if (_uiState.value.loadingMore) return
-        val statusQuery = _uiState.value.selectedStatus.queryValue
-        val nodeIdQuery = _uiState.value.selectedNodeId
-        viewModelScope.launch {
-            _uiState.update { it.copy(loadingMore = true) }
-            runCatching {
-                repository.fetchAlerts(nodeId = nodeIdQuery, status = statusQuery, limit = 30, cursor = cursor)
-            }.onSuccess { page ->
-                _uiState.update { state ->
-                    state.copy(
-                        loadingMore = false,
-                        items = state.items + page.items,
-                        nextCursor = page.nextCursor,
-                    )
-                }
-            }.onFailure {
-                _uiState.update {
-                    it.copy(loadingMore = false, snackbarMessage = "Không tải thêm được cảnh báo.")
-                }
-            }
-        }
-    }
-
-    fun ackAlert(alertId: String) {
-        if (alertId in _uiState.value.ackingAlertIds) return
-        viewModelScope.launch {
-            _uiState.update { it.copy(ackingAlertIds = it.ackingAlertIds + alertId) }
-            runCatching { repository.ackAlert(alertId) }
-                .onSuccess { updated ->
-                    _uiState.update { state ->
-                        val updatedList = state.items.map { item ->
-                            if (item.id == updated.id) updated else item
-                        }
-                        state.copy(
-                            ackingAlertIds = state.ackingAlertIds - alertId,
-                            items = updatedList,
-                            snackbarMessage = "Đã xác nhận cảnh báo.",
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    val (msg, shouldReload) = mapAckError(err)
-                    _uiState.update {
-                        it.copy(
-                            ackingAlertIds = it.ackingAlertIds - alertId,
-                            snackbarMessage = msg,
-                        )
-                    }
-                    if (shouldReload) {
-                        loadAlerts(initial = false)
-                    }
-                }
-        }
-    }
-
     private fun loadAlerts(initial: Boolean) {
-        val statusQuery = _uiState.value.selectedStatus.queryValue
-        val nodeIdQuery = _uiState.value.selectedNodeId
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    loading = initial && it.items.isEmpty(),
+                    loading = initial && it.allItems.isEmpty(),
                     refreshing = !initial,
                     errorMessage = null,
                 )
             }
-            runCatching { repository.fetchAlerts(nodeId = nodeIdQuery, status = statusQuery, limit = 30) }
-                .onSuccess { page ->
-                    _uiState.update {
-                        it.copy(
-                            loading = false,
-                            refreshing = false,
-                            items = page.items,
-                            nextCursor = page.nextCursor,
-                        )
-                    }
+            runCatching {
+                val nodes = repository.fetchMyNodes()
+                val alerts = coroutineScope {
+                    nodes.map { node ->
+                        async {
+                            runCatching { repository.fetchNodeAlerts(node.nodeId, limit = 100) }
+                                .getOrDefault(emptyList())
+                                .map { AlertListItem(nodeId = node.nodeId, alert = it) }
+                        }
+                    }.awaitAll().flatten().sortedByDescending { it.alert.receivedAt }
                 }
-                .onFailure {
-                    _uiState.update {
-                        it.copy(
-                            loading = false,
-                            refreshing = false,
-                            errorMessage = "Không tải được danh sách cảnh báo.",
-                        )
-                    }
+                nodes to alerts
+            }.onSuccess { (nodes, alerts) ->
+                _uiState.update {
+                    it.copy(
+                        loading = false,
+                        refreshing = false,
+                        availableNodes = nodes,
+                        allItems = alerts,
+                    )
                 }
+            }.onFailure {
+                _uiState.update {
+                    it.copy(
+                        loading = false,
+                        refreshing = false,
+                        errorMessage = "Không tải được danh sách cảnh báo.",
+                    )
+                }
+            }
         }
-    }
-
-    private fun mapAckError(error: Throwable): Pair<String, Boolean> = when (error) {
-        is ApiException -> when (error.statusCode) {
-            409 -> "Cảnh báo đã tự hồi phục (resolved)." to true
-            404, 403 -> "Bạn không có quyền xác nhận (write) trên kho này." to false
-            else -> "Xác nhận thất bại (HTTP ${error.statusCode})." to false
-        }
-        else -> "Lỗi mạng khi xác nhận cảnh báo." to false
     }
 }

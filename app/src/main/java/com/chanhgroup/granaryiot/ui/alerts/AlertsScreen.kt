@@ -22,13 +22,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,28 +36,21 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chanhgroup.granaryiot.core.time.TimeFormatter
-import com.chanhgroup.granaryiot.data.model.AlertDto
-import com.chanhgroup.granaryiot.data.model.AlertStatus
 import com.chanhgroup.granaryiot.ui.theme.GranaryAmber
 import com.chanhgroup.granaryiot.ui.theme.GranaryGreen
 import com.chanhgroup.granaryiot.ui.theme.GranaryRed
@@ -70,15 +62,6 @@ fun AlertsScreen(
     viewModel: AlertsViewModel,
 ) {
     val state by viewModel.uiState.collectAsState()
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    LaunchedEffect(state.snackbarMessage) {
-        val msg = state.snackbarMessage
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearSnackbar()
-        }
-    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -101,7 +84,6 @@ fun AlertsScreen(
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -115,10 +97,10 @@ fun AlertsScreen(
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AlertFilterStatus.entries.forEach { filter ->
+                AlertSeverityFilter.entries.forEach { filter ->
                     FilterChip(
-                        selected = state.selectedStatus == filter,
-                        onClick = { viewModel.selectStatus(filter) },
+                        selected = state.selectedSeverity == filter,
+                        onClick = { viewModel.selectSeverity(filter) },
                         label = { Text(filter.label) },
                     )
                 }
@@ -141,7 +123,7 @@ fun AlertsScreen(
                         FilterChip(
                             selected = state.selectedNodeId == node.nodeId,
                             onClick = { viewModel.selectNodeFilter(node.nodeId) },
-                            label = { Text(node.name ?: node.nodeId) },
+                            label = { Text(node.name) },
                         )
                     }
                 }
@@ -156,13 +138,14 @@ fun AlertsScreen(
                 )
             }
 
+            val items = state.visibleItems
             when {
                 state.loading -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
                 }
-                state.items.isEmpty() -> {
+                items.isEmpty() -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("Không có cảnh báo nào.", color = GranarySlate)
                     }
@@ -178,24 +161,8 @@ fun AlertsScreen(
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            items(state.items, key = { it.id }) { alert ->
-                                AlertCard(
-                                    alert = alert,
-                                    acking = alert.id in state.ackingAlertIds,
-                                    onAck = { viewModel.ackAlert(alert.id) },
-                                )
-                            }
-                            if (state.nextCursor != null) {
-                                item {
-                                    OutlinedButton(
-                                        onClick = viewModel::loadMore,
-                                        enabled = !state.loadingMore,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        Text(if (state.loadingMore) "Đang tải..." else "Tải thêm cảnh báo")
-                                    }
-                                }
+                            items(items, key = { it.alert.id }) { item ->
+                                AlertCard(item = item)
                             }
                         }
                     }
@@ -206,21 +173,27 @@ fun AlertsScreen(
 }
 
 @Composable
-private fun AlertCard(
-    alert: AlertDto,
-    acking: Boolean,
-    onAck: () -> Unit,
-) {
-    val (statusLabel, statusColor) = when (alert.status) {
-        AlertStatus.OPEN -> "ĐANG MỞ" to GranaryRed
-        AlertStatus.ACK -> "ĐÃ XÁC NHẬN" to GranaryAmber
-        AlertStatus.RESOLVED -> "ĐÃ HỒI PHỤC" to GranaryGreen
+private fun AlertCard(item: AlertListItem) {
+    val alert = item.alert
+    val (severityLabel, statusColor) = when (alert.severity) {
+        "error" -> "LỖI CẢM BIẾN" to GranaryRed
+        "warning" -> "VƯỢT NGƯỠNG" to GranaryAmber
+        "info" -> "HỒI PHỤC" to GranaryGreen
+        else -> alert.severity.uppercase() to GranarySlate
     }
     val (typeTitle, typeIcon) = when (alert.type) {
+        "temp_high" -> "Nhiệt độ cao" to Icons.Default.Thermostat
         "humidity_high" -> "Độ ẩm cao" to Icons.Default.WaterDrop
-        "temperature_high" -> "Quá nhiệt" to Icons.Default.Thermostat
-        "gas_high" -> "Khí / Khói cao" to Icons.Default.Air
+        "sensor_fault" -> "Lỗi cảm biến" to Icons.Default.ErrorOutline
+        "sensor_recovered" -> "Cảm biến hồi phục" to Icons.Default.CheckCircle
         else -> alert.type to Icons.Default.Warning
+    }
+    val detailLine = when (alert.type) {
+        "temp_high" -> "Giá trị: ${alert.payload.value?.let { "%.1f".format(it) } ?: "?"}°C (ngưỡng ${alert.payload.threshold ?: 35.0}°C)"
+        "humidity_high" -> "Giá trị: ${alert.payload.value?.let { "%.1f".format(it) } ?: "?"}% (ngưỡng ${alert.payload.threshold ?: 75.0}%)"
+        "sensor_fault" -> "Cảm biến: ${sensorName(alert.payload.sensor)} • Lỗi: ${alert.payload.error ?: "unknown"}"
+        "sensor_recovered" -> "Cảm biến: ${sensorName(alert.payload.sensor)} đã hoạt động bình thường"
+        else -> "Mã cảnh báo: ${alert.alertId}"
     }
 
     Card(
@@ -268,12 +241,12 @@ private fun AlertCard(
                         Spacer(modifier = Modifier.width(10.dp))
                         Column {
                             Text(
-                                text = "$typeTitle • ${alert.nodeId}",
+                                text = "$typeTitle • ${item.nodeId}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = "Giá trị ghi nhận: ${"%.1f".format(alert.value)}",
+                                text = detailLine,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -284,7 +257,7 @@ private fun AlertCard(
                         color = statusColor.copy(alpha = 0.13f),
                     ) {
                         Text(
-                            text = statusLabel,
+                            text = severityLabel,
                             color = statusColor,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
@@ -294,39 +267,17 @@ private fun AlertCard(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Tạo lúc: ${TimeFormatter.formatLocal(alert.createdAt)} (${TimeFormatter.formatRelative(alert.createdAt)})",
+                    text = "Ghi nhận lúc: ${TimeFormatter.formatLocal(alert.receivedAt)} (${TimeFormatter.formatRelative(alert.receivedAt)})",
                     style = MaterialTheme.typography.labelSmall,
                     color = GranarySlate,
                 )
-                alert.acknowledgedAt?.let {
-                    Text(
-                        text = "Xác nhận lúc: ${TimeFormatter.formatLocal(it)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = GranaryAmber,
-                    )
-                }
-                alert.resolvedAt?.let {
-                    Text(
-                        text = "Hồi phục lúc: ${TimeFormatter.formatLocal(it)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = GranaryGreen,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-
-                if (alert.status == AlertStatus.OPEN) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = onAck,
-                        enabled = !acking,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null)
-                        Text(if (acking) "  Đang xác nhận..." else "  Xác nhận (ACK)")
-                    }
-                }
             }
         }
     }
+}
+
+private fun sensorName(sensor: String?): String = when (sensor) {
+    "dht22_in" -> "DHT22 Trong kho"
+    "dht22_out" -> "DHT22 Ngoài trời"
+    else -> sensor ?: "?"
 }

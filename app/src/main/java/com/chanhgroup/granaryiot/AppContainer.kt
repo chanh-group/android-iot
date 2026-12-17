@@ -2,10 +2,6 @@ package com.chanhgroup.granaryiot
 
 import android.content.Context
 import com.chanhgroup.granaryiot.core.network.NativeAuthInterceptor
-import com.chanhgroup.granaryiot.core.network.OkHttpRealtimeClient
-import com.chanhgroup.granaryiot.core.network.RealtimeEventSource
-import com.chanhgroup.granaryiot.core.push.FirebaseTokenProvider
-import com.chanhgroup.granaryiot.core.push.PushRegistrationManager
 import com.chanhgroup.granaryiot.core.storage.EncryptedSessionStorage
 import com.chanhgroup.granaryiot.core.storage.SessionStorage
 import com.chanhgroup.granaryiot.data.remote.GranaryApiClient
@@ -28,7 +24,6 @@ class AppContainer private constructor(context: Context) {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
         .addInterceptor(
             NativeAuthInterceptor(
                 sessionStorage = sessionStorage,
@@ -45,18 +40,6 @@ class AppContainer private constructor(context: Context) {
     val repository: GranaryRepository = DefaultGranaryRepository(
         apiClient = apiClient,
         sessionStorage = sessionStorage,
-    )
-
-    val realtimeClient: RealtimeEventSource = OkHttpRealtimeClient(
-        okHttpClient = okHttpClient,
-        sessionStorage = sessionStorage,
-        onSessionInvalidated = { _sessionExpired.tryEmit(Unit) },
-    )
-
-    val pushRegistrationManager = PushRegistrationManager(
-        repository = repository,
-        sessionStorage = sessionStorage,
-        tokenProvider = FirebaseTokenProvider(appContext),
     )
 
     companion object {
