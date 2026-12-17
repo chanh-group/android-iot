@@ -1,26 +1,15 @@
 package com.chanhgroup.granaryiot
 
-import com.chanhgroup.granaryiot.core.network.RealtimeEventSource
-import com.chanhgroup.granaryiot.core.network.WsConnectionState
-import com.chanhgroup.granaryiot.data.model.AlertDto
-import com.chanhgroup.granaryiot.data.model.AlertStatus
-import com.chanhgroup.granaryiot.data.model.AlertsPageResponse
-import com.chanhgroup.granaryiot.data.model.AppUserSummaryDto
-import com.chanhgroup.granaryiot.data.model.CommandDto
-import com.chanhgroup.granaryiot.data.model.CommandPublishStatus
-import com.chanhgroup.granaryiot.data.model.CommandResult
-import com.chanhgroup.granaryiot.data.model.ControlCommandDto
-import com.chanhgroup.granaryiot.data.model.NodeItemDto
-import com.chanhgroup.granaryiot.data.model.NodeSummaryDto
-import com.chanhgroup.granaryiot.data.model.NodeThresholdsDto
-import com.chanhgroup.granaryiot.data.model.ReadingDto
-import com.chanhgroup.granaryiot.data.model.ReadingsPageResponse
-import com.chanhgroup.granaryiot.data.model.RealtimeEvent
-import com.chanhgroup.granaryiot.data.model.ThresholdValuesDto
+import com.chanhgroup.granaryiot.data.model.AlertPayloadDto
+import com.chanhgroup.granaryiot.data.model.CommandRecordDto
+import com.chanhgroup.granaryiot.data.model.ConfigRecordDto
+import com.chanhgroup.granaryiot.data.model.NodeAccessDto
+import com.chanhgroup.granaryiot.data.model.NodeAlertDto
+import com.chanhgroup.granaryiot.data.model.NodeDashboardItem
+import com.chanhgroup.granaryiot.data.model.NodePresenceDto
+import com.chanhgroup.granaryiot.data.model.TelemetryDto
 import com.chanhgroup.granaryiot.data.model.UserDto
 import com.chanhgroup.granaryiot.data.repository.GranaryRepository
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
 
 open class FakeGranaryRepository : GranaryRepository {
     override fun currentBaseUrl(): String = "http://10.0.2.2:3000"
@@ -31,138 +20,94 @@ open class FakeGranaryRepository : GranaryRepository {
 
     override suspend fun restoreSession(): UserDto? = UserDto("u1", "operator", "user")
     override suspend fun logout() {}
-    override suspend fun fetchNodes(): List<NodeSummaryDto> = emptyList()
 
-    override suspend fun fetchNodeLatest(nodeId: String): ReadingDto = ReadingDto(
-        id = "1",
-        nodeId = nodeId,
-        temperature = 30.0,
-        humidity = 70.0,
-        gas = 500.0,
-        fan = 0,
-        buzzer = 0,
-        mode = "auto",
-        state = "NORMAL",
-        sensorOk = true,
-        rssi = -60.0,
-        uptime = 100.0,
-        receivedAt = "2026-12-08T10:00:00.000Z",
+    override suspend fun fetchMyNodes(): List<NodeAccessDto> = listOf(
+        NodeAccessDto(id = "uuid-1", nodeId = "node-01", name = "Kho 1", description = "Tang 1", isActive = true),
     )
 
-    override suspend fun fetchNodeReadings(
+    override suspend fun fetchDashboardNodes(): List<NodeDashboardItem> = listOf(
+        NodeDashboardItem(
+            node = fetchMyNodes().first(),
+            presence = fetchNodeStatus("node-01"),
+            latestTelemetry = sampleTelemetry("node-01"),
+        ),
+    )
+
+    override suspend fun fetchNodeStatus(nodeId: String): NodePresenceDto = NodePresenceDto(
+        nodeId = nodeId,
+        online = true,
+        retained = true,
+        intervalSec = 10,
+        fanMode = "auto",
+        ip = "192.168.1.57",
+        firmware = "1.1.0",
+        uptimeMs = 15000L,
+        receivedAt = "2026-12-17T10:00:00.000Z",
+        observed = true,
+        statusMayBeStale = true,
+    )
+
+    override suspend fun fetchNodeTelemetry(
         nodeId: String,
         fromUtc: String,
         toUtc: String,
         limit: Int,
-        cursor: String?,
-    ): ReadingsPageResponse = ReadingsPageResponse(emptyList(), null)
+    ): List<TelemetryDto> = listOf(sampleTelemetry(nodeId))
 
-    override suspend fun fetchAlerts(
-        nodeId: String?,
-        status: String?,
-        limit: Int,
-        cursor: String?,
-    ): AlertsPageResponse = AlertsPageResponse(emptyList(), null)
-
-    override suspend fun ackAlert(alertId: String): AlertDto = AlertDto(
-        id = alertId,
-        nodeId = "kho_A_01",
-        type = "humidity_high",
-        value = 84.0,
-        status = AlertStatus.ACK,
-        createdAt = "2026-12-08T10:00:00.000Z",
-        acknowledgedAt = "2026-12-08T10:01:00.000Z",
-        acknowledgedBy = "u1",
-    )
-
-    override suspend fun sendPingCommand(nodeId: String): CommandDto = CommandDto(
-        commandId = "cmd-1",
-        nodeId = nodeId,
-        type = "ping",
-        createdAt = "2026-12-08T10:00:00.000Z",
-        publishStatus = CommandPublishStatus.PUBLISHED,
-        result = CommandResult.PENDING,
-        ackDeadlineAt = "2026-12-08T10:00:30.000Z",
-    )
-
-    override suspend fun fetchCommandStatus(nodeId: String, commandId: String): CommandDto =
-        sendPingCommand(nodeId).copy(commandId = commandId, result = CommandResult.PONG)
-
-    override suspend fun sendControlCommand(
-        nodeId: String,
-        mode: String,
-        fan: Int?,
-        buzzer: Int?,
-    ): ControlCommandDto = ControlCommandDto(
-        commandId = "ctrl-1",
-        nodeId = nodeId,
-        mode = mode,
-        fan = fan,
-        buzzer = buzzer,
-        createdAt = "2026-12-13T10:00:00.000Z",
-        publishStatus = CommandPublishStatus.PUBLISHED,
-        result = "pending",
-        ackDeadlineAt = "2026-12-13T10:00:30.000Z",
-    )
-
-    override suspend fun fetchControlCommandStatus(
-        nodeId: String,
-        commandId: String,
-    ): ControlCommandDto = sendControlCommand(nodeId, "manual", 1, null).copy(
-        commandId = commandId,
-        result = "applied",
-        appliedMode = "manual",
-        appliedFan = 1,
-        appliedBuzzer = 0,
-    )
-
-    override suspend fun fetchNodeThresholds(nodeId: String): NodeThresholdsDto = NodeThresholdsDto(
-        nodeId = nodeId,
-        desired = ThresholdValuesDto(),
-        appliedVersion = null,
-        appliedAt = null,
-        syncStatus = "default",
-    )
-
-    override suspend fun updateNodeThresholds(
-        nodeId: String,
-        humOn: Double,
-        humOff: Double,
-        tempAlarm: Double,
-        gasAlarm: Int,
-    ): NodeThresholdsDto = NodeThresholdsDto(
-        nodeId = nodeId,
-        desired = ThresholdValuesDto(
-            version = 1,
-            humOn = humOn,
-            humOff = humOff,
-            tempAlarm = tempAlarm,
-            gasAlarm = gasAlarm,
+    override suspend fun fetchNodeAlerts(nodeId: String, limit: Int): List<NodeAlertDto> = listOf(
+        NodeAlertDto(
+            id = "a1",
+            alertId = "$nodeId-boot-1",
+            type = "humidity_high",
+            severity = "warning",
+            payload = AlertPayloadDto(
+                nodeId = nodeId,
+                metric = "humidityPct",
+                value = 78.2,
+                threshold = 75.0,
+            ),
+            receivedAt = "2026-12-17T10:00:00.000Z",
         ),
-        appliedVersion = null,
-        appliedAt = null,
-        syncStatus = "pending",
     )
 
-    override suspend fun registerPushDevice(deviceId: String, fcmToken: String) {}
-    override suspend fun unregisterPushDevice(deviceId: String) {}
-    override suspend fun createNode(nodeId: String, name: String?, location: String?) =
-        NodeItemDto(nodeId = nodeId, name = name, location = location, isActive = true)
+    override suspend fun sendSetFanModeAuto(nodeId: String) =
+        CommandRecordDto("c1", nodeId, "req-1", "published")
 
-    override suspend fun updateNode(nodeId: String, name: String?, location: String?, isActive: Boolean?) =
-        NodeItemDto(nodeId = nodeId, name = name, location = location, isActive = isActive ?: true)
+    override suspend fun sendSetFanModeManual(nodeId: String, on: Boolean) =
+        CommandRecordDto("c2", nodeId, "req-2", "published")
 
-    override suspend fun fetchUsers(): List<AppUserSummaryDto> = emptyList()
-    override suspend fun createUser(username: String, password: String) = UserDto("u-new", username, "user")
-    override suspend fun grantNodePermission(userId: String, nodeId: String, permission: String) {}
-    override suspend fun revokeNodePermission(userId: String, nodeId: String) {}
-    override suspend fun disableUser(userId: String) {}
-}
+    override suspend fun sendSetFan(nodeId: String, on: Boolean) =
+        CommandRecordDto("c3", nodeId, "req-3", "published")
 
-class FakeRealtimeSource : RealtimeEventSource {
-    override val connectionState = MutableStateFlow(WsConnectionState.CONNECTED)
-    override val events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 16)
-    override val resyncSignals = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
-    override fun connect() {}
-    override fun disconnect() {}
+    override suspend fun sendSetLed(nodeId: String, on: Boolean) =
+        CommandRecordDto("c4", nodeId, "req-4", "published")
+
+    override suspend fun sendPing(nodeId: String) =
+        CommandRecordDto("c5", nodeId, "req-5", "published")
+
+    override suspend fun sendIntervalConfig(nodeId: String, intervalSec: Int) =
+        ConfigRecordDto("cfg1", nodeId, "req-cfg-1", intervalSec, "published")
+
+    companion object {
+        fun sampleTelemetry(nodeId: String) = TelemetryDto(
+            id = "t1",
+            nodeId = nodeId,
+            seq = 1,
+            uptimeMs = 123456L,
+            temperatureC = 28.4,
+            humidityPct = 68.5,
+            indoorAbsoluteHumidityGm3 = 18.2,
+            outdoorTemperatureC = 30.1,
+            outdoorHumidityPct = 60.0,
+            outdoorAbsoluteHumidityGm3 = 16.5,
+            fanOn = false,
+            fanMode = "auto",
+            fanStatus = "idle",
+            ledOn = true,
+            buzzerOn = false,
+            alertActive = false,
+            intervalSec = 10,
+            receivedAt = "2026-12-17T10:00:00.000Z",
+        )
+    }
 }

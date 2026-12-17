@@ -2,14 +2,13 @@ package com.chanhgroup.granaryiot.data.remote
 
 import com.chanhgroup.granaryiot.FakeSessionStorage
 import com.chanhgroup.granaryiot.core.network.NativeAuthInterceptor
-import com.chanhgroup.granaryiot.data.model.FreshnessStatus
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
@@ -24,7 +23,7 @@ class GranaryApiClientTest {
         server = MockWebServer()
         server.start()
         val baseUrl = server.url("/").toString().trimEnd('/')
-        storage = FakeSessionStorage(baseUrl = baseUrl, token = "token_123")
+        storage = FakeSessionStorage(baseUrl = baseUrl, token = "tok_1234567890123456789012345678901234567890")
         val okHttp = OkHttpClient.Builder()
             .addInterceptor(NativeAuthInterceptor(storage) {})
             .build()
@@ -37,78 +36,66 @@ class GranaryApiClientTest {
     }
 
     @Test
-    fun `parses native login and nodes list including null latest`() = runTest {
-        server.enqueue(
-            MockResponse().setResponseCode(200).setBody(
-                """{"user":{"id":"u1","username":"operator","role":"user"},"token":"tok_abc"}""",
-            ),
-        )
-        val login = apiClient.nativeLogin(storage.getBaseUrl(), "operator", "pass")
-        assertEquals("operator", login.user.username)
-        assertEquals("tok_abc", login.token)
-
+    fun `parses iot-new login, my nodes, status, telemetry, commands, and config`() = runTest {
         server.enqueue(
             MockResponse().setResponseCode(200).setBody(
                 """
                 {
-                  "items": [
-                    {
-                      "nodeId": "kho_A_01",
-                      "name": "Kho 1",
-                      "location": "Tang 1",
-                      "isActive": true,
-                      "lastSeenAt": "2026-12-08T10:00:00.000Z",
-                      "freshness": "fresh",
-                      "latest": {
-                        "id": "102",
-                        "nodeId": "kho_A_01",
-                        "temperature": 32.5,
-                        "humidity": 78.2,
-                        "gas": 820,
-                        "fan": 0,
-                        "buzzer": 0,
-                        "mode": "auto",
-                        "state": "NORMAL",
-                        "sensorOk": true,
-                        "rssi": -61,
-                        "uptime": 3600,
-                        "receivedAt": "2026-12-08T10:00:00.000Z"
-                      }
-                    },
-                    {
-                      "nodeId": "kho_A_02",
-                      "name": null,
-                      "location": null,
-                      "isActive": true,
-                      "lastSeenAt": null,
-                      "freshness": "no_telemetry",
-                      "latest": null
-                    }
-                  ]
+                  "token_type": "Bearer",
+                  "access_token": "tok_abc123",
+                  "expires_at": "2026-12-18T10:00:00.000Z",
+                  "user": {"id": "u1", "username": "operator", "role": "user"}
                 }
                 """.trimIndent(),
             ),
         )
+        val login = apiClient.login(storage.getBaseUrl(), "operator", "pass")
+        assertEquals("operator", login.user.username)
+        assertEquals("tok_abc123", login.accessToken)
+        assertEquals("/api/auth/login", server.takeRequest().path)
 
-        val nodes = apiClient.getNodes().items
-        assertEquals(2, nodes.size)
-        assertEquals(FreshnessStatus.FRESH, nodes[0].freshness)
-        assertEquals(78.2, nodes[0].latest?.humidity ?: 0.0, 0.01)
-        assertEquals(FreshnessStatus.NO_TELEMETRY, nodes[1].freshness)
-        assertNull(nodes[1].latest)
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """[{"id":"uuid-1","nodeId":"node-01","name":"Kho 1","description":"Tang 1","isActive":true}]""",
+            ),
+        )
+        val nodes = apiClient.getMyNodes()
+        assertEquals(1, nodes.size)
+        assertEquals("node-01", nodes[0].nodeId)
+        assertEquals("/api/access/me/nodes", server.takeRequest().path)
+
+        server.enqueue(
+            MockResponse().setResponseCode(202).setBody(
+                """{"id":"c1","nodeId":"uuid-1","requestId":"req-1","status":"published"}""",
+            ),
+        )
+        val cmd = apiClient.sendSetFanModeManual("node-01", true)
+        assertEquals("published", cmd.status)
+        val cmdReq = server.takeRequest()
+        assertEquals("/api/nodes/node-01/commands", cmdReq.path)
+        assertTrue(cmdReq.body.readUtf8().contains("\"cmd\":\"setFanMode\""))
+
+        server.enqueue(
+            MockResponse().setResponseCode(202).setBody(
+                """{"id":"cfg1","nodeId":"uuid-1","requestId":"req-2","intervalSec":15,"status":"published"}""",
+            ),
+        )
+        val cfg = apiClient.sendIntervalConfig("node-01", 15)
+        assertEquals(15, cfg.intervalSec)
+        assertEquals("/api/nodes/node-01/config", server.takeRequest().path)
     }
 
     @Test
-    fun `throws ApiException with parsed backend error code on 429`() = runTest {
+    fun `throws ApiException with parsed iot-new error code on 401`() = runTest {
         server.enqueue(
-            MockResponse().setResponseCode(429).setBody("""{"error":"too_many_attempts"}"""),
+            MockResponse().setResponseCode(401).setBody("""{"error":"INVALID_CREDENTIALS"}"""),
         )
         try {
-            apiClient.nativeLogin(storage.getBaseUrl(), "admin", "wrong")
+            apiClient.login(storage.getBaseUrl(), "user", "wrong")
             fail("Expected ApiException")
         } catch (ex: ApiException) {
-            assertEquals(429, ex.statusCode)
-            assertEquals("too_many_attempts", ex.errorCode)
+            assertEquals(401, ex.statusCode)
+            assertEquals("INVALID_CREDENTIALS", ex.errorCode)
         }
     }
 }

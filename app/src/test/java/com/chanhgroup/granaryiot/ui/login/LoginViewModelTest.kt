@@ -14,6 +14,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -32,12 +33,15 @@ class LoginViewModelTest {
     }
 
     @Test
-    fun `validates inputs and maps 401 and 429 login failures`() = runTest {
-        var nextStatus = 401
+    fun `validates inputs, maps 401 failure, and rejects admin role on mobile`() = runTest {
+        var throwUnauthorized = true
         val repo = object : FakeGranaryRepository() {
             override fun hasSavedToken() = false
             override suspend fun login(baseUrl: String, username: String, password: String): UserDto {
-                throw ApiException(nextStatus, if (nextStatus == 429) "too_many_attempts" else "invalid_credentials")
+                if (throwUnauthorized) {
+                    throw ApiException(401, "INVALID_CREDENTIALS")
+                }
+                return UserDto("a1", username, "admin")
             }
         }
         val vm = LoginViewModel(repo)
@@ -58,20 +62,23 @@ class LoginViewModelTest {
         advanceUntilIdle()
         assertEquals("Sai tên đăng nhập hoặc mật khẩu.", vm.uiState.value.errorMessage)
 
-        nextStatus = 429
+        throwUnauthorized = false
+        vm.onUsernameChange("admin")
+        vm.onPasswordChange("admin123")
         vm.login()
         advanceUntilIdle()
-        assertEquals("Thử đăng nhập sai quá nhiều lần. Vui lòng đợi 15 phút.", vm.uiState.value.errorMessage)
+        assertNull(vm.uiState.value.loggedInUser)
+        assertTrue(vm.uiState.value.errorMessage?.contains("rbac-iot") == true)
     }
 
     @Test
-    fun `restores existing session on init`() = runTest {
+    fun `restores existing user session on init`() = runTest {
         val repo = object : FakeGranaryRepository() {
             override fun hasSavedToken() = true
-            override suspend fun restoreSession() = UserDto("u1", "admin", "admin")
+            override suspend fun restoreSession() = UserDto("u1", "operator", "user")
         }
         val vm = LoginViewModel(repo)
         advanceUntilIdle()
-        assertEquals("admin", vm.uiState.value.loggedInUser?.username)
+        assertEquals("operator", vm.uiState.value.loggedInUser?.username)
     }
 }
