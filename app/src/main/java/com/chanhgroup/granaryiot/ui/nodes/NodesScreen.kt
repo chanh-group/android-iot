@@ -77,6 +77,7 @@ fun NodesScreen(
     username: String,
     viewModel: NodesViewModel,
     onNodeClick: (String) -> Unit,
+    onOpenAlerts: () -> Unit,
     onLoggedOut: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -168,7 +169,8 @@ fun NodesScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         val onlineCount = state.nodes.count { it.presence?.online == true }
-                        val alertCount = state.nodes.count { it.latestTelemetry?.alertActive == true }
+                        val activeAlertNodes = state.nodes.filter { it.latestTelemetry?.alertActive == true }
+                        val alertCount = activeAlertNodes.size
 
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -181,6 +183,44 @@ fun NodesScreen(
                                     onlineNodes = onlineCount,
                                     alertNodes = alertCount,
                                 )
+                            }
+
+                            if (activeAlertNodes.isNotEmpty()) {
+                                item(key = "active_alert_banner") {
+                                    Surface(
+                                        color = GranaryRed.copy(alpha = 0.12f),
+                                        shape = RoundedCornerShape(14.dp),
+                                        border = BorderStroke(1.dp, GranaryRed.copy(alpha = 0.35f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(onClick = onOpenAlerts),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Warning,
+                                                    contentDescription = null,
+                                                    tint = GranaryRed,
+                                                    modifier = Modifier.size(20.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Text(
+                                                    text = "Cảnh báo đang kích hoạt tại: ${activeAlertNodes.joinToString(", ") { it.node.name }}. Bấm để xem chi tiết →",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = GranaryRed,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
                             items(state.nodes, key = { it.node.nodeId }) { item ->

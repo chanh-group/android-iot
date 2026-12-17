@@ -29,11 +29,26 @@ class NodesViewModel(
     val uiState: StateFlow<NodesUiState> = _uiState.asStateFlow()
 
     private var pollJob: Job? = null
+    private var isForeground: Boolean = true
 
     init {
         loadNodes(initial = true)
         if (autoPollIntervalMs > 0L) {
             startPolling()
+        }
+    }
+
+    fun setForeground(foreground: Boolean) {
+        if (isForeground == foreground) return
+        isForeground = foreground
+        if (foreground) {
+            loadNodes(initial = false, silent = true)
+            if (autoPollIntervalMs > 0L) {
+                startPolling()
+            }
+        } else {
+            pollJob?.cancel()
+            pollJob = null
         }
     }
 

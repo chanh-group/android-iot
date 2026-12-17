@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.NetworkPing
@@ -39,6 +40,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -53,6 +56,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDateRangePickerState
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -272,6 +279,9 @@ fun NodeDetailScreen(
 
             // History chart card
             item {
+                var showDateRangePicker by remember { mutableStateOf(false) }
+                var rangeValidationError by remember { mutableStateOf<String?>(null) }
+
                 SectionCard {
                     Text(
                         text = "Biểu đồ lịch sử",
@@ -288,10 +298,29 @@ fun NodeDetailScreen(
                         HistoryRange.entries.forEach { range ->
                             FilterChip(
                                 selected = state.selectedRange == range,
-                                onClick = { viewModel.selectRange(range) },
+                                onClick = {
+                                    rangeValidationError = null
+                                    viewModel.selectRange(range)
+                                },
                                 label = { Text(range.label) },
                             )
                         }
+                        FilterChip(
+                            selected = state.customRange != null,
+                            onClick = { showDateRangePicker = true },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Default.DateRange,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            label = { Text(state.customRange?.label ?: "Tùy chọn") },
+                        )
+                    }
+                    rangeValidationError?.let { err ->
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(err, color = GranaryRed, style = MaterialTheme.typography.bodySmall)
                     }
                     Row(
                         modifier = Modifier
@@ -312,6 +341,46 @@ fun NodeDetailScreen(
                         telemetryAsc = state.telemetryAsc,
                         metric = state.selectedMetric,
                     )
+                }
+
+                if (showDateRangePicker) {
+                    val pickerState = rememberDateRangePickerState()
+                    val fmt = remember { DateTimeFormatter.ofPattern("dd/MM").withZone(ZoneId.systemDefault()) }
+                    DatePickerDialog(
+                        onDismissRequest = { showDateRangePicker = false },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    val startMs = pickerState.selectedStartDateMillis
+                                    val endMs = pickerState.selectedEndDateMillis
+                                    if (startMs == null || endMs == null) {
+                                        rangeValidationError = "Vui lòng chọn cả ngày bắt đầu và kết thúc."
+                                    } else {
+                                        val startInstant = Instant.ofEpochMilli(startMs)
+                                        val endInstant = Instant.ofEpochMilli(endMs + 86_399_000L)
+                                        val label = "${fmt.format(startInstant)}–${fmt.format(Instant.ofEpochMilli(endMs))}"
+                                        rangeValidationError = viewModel.selectCustomRange(startInstant, endInstant, label)
+                                    }
+                                    showDateRangePicker = false
+                                },
+                            ) { Text("Áp dụng") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showDateRangePicker = false }) { Text("Hủy") }
+                        },
+                    ) {
+                        DateRangePicker(
+                            state = pickerState,
+                            title = {
+                                Text(
+                                    "Chọn khoảng ngày (tối đa 1 tháng)",
+                                    modifier = Modifier.padding(16.dp),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            },
+                            modifier = Modifier.height(460.dp),
+                        )
+                    }
                 }
             }
 

@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 enum class HistoryRange(val label: String, val hours: Long) {
@@ -25,12 +27,19 @@ enum class HistoryRange(val label: String, val hours: Long) {
     TWENTY_EIGHT_DAYS("28 ngày", 24L * 28L),
 }
 
+data class CustomDateRange(
+    val from: Instant,
+    val to: Instant,
+    val label: String,
+)
+
 data class NodeDetailUiState(
     val nodeId: String,
     val loading: Boolean = true,
     val presence: NodePresenceDto? = null,
     val telemetryAsc: List<TelemetryDto> = emptyList(),
-    val selectedRange: HistoryRange = HistoryRange.ONE_HOUR,
+    val selectedRange: HistoryRange? = HistoryRange.ONE_HOUR,
+    val customRange: CustomDateRange? = null,
     val selectedMetric: TelemetryMetric = TelemetryMetric.HUMIDITY,
     val commandInFlight: Boolean = false,
     val commandMessage: String? = null,
@@ -54,22 +63,68 @@ class NodeDetailViewModel(
     val uiState: StateFlow<NodeDetailUiState> = _uiState.asStateFlow()
 
     private var pollJob: Job? = null
+    private var isForeground: Boolean = true
 
     init {
         loadAll(silent = false)
         if (autoPollIntervalMs > 0L) {
-            pollJob = viewModelScope.launch {
-                while (isActive) {
-                    delay(autoPollIntervalMs)
-                    loadAll(silent = true)
-                }
+            startPolling()
+        }
+    }
+
+    private fun startPolling() {
+        pollJob?.cancel()
+        pollJob = viewModelScope.launch {
+            while (isActive) {
+                delay(autoPollIntervalMs)
+                loadAll(silent = true)
             }
         }
     }
 
+    fun setForeground(foreground: Boolean) {
+        if (isForeground == foreground) return
+        isForeground = foreground
+        if (foreground) {
+            loadAll(silent = true)
+            if (autoPollIntervalMs > 0L) {
+                startPolling()
+            }
+        } else {
+            pollJob?.cancel()
+            pollJob = null
+        }
+    }
+
     fun selectRange(range: HistoryRange) {
-        _uiState.update { it.copy(selectedRange = range) }
+        _uiState.update { it.copy(selectedRange = range, customRange = null) }
         loadAll(silent = false)
+    }
+
+    fun selectCustomRange(from: Instant, to: Instant, label: String): String? {
+        val now = nowProvider().minusSeconds(1).truncatedTo(ChronoUnit.MILLIS)
+        val clampedTo = if (to.isAfter(now)) now else to.truncatedTo(ChronoUnit.MILLIS)
+        val cleanFrom = from.truncatedTo(ChronoUnit.MILLIS)
+        val oldestAllowed = shiftUtcMonths(now, -6)
+        val maxEndForFrom = shiftUtcMonths(cleanFrom, 1)
+
+        if (cleanFrom.isBefore(oldestAllowed)) {
+            return "Chỉ hỗ trợ truy vấn dữ liệu trong 6 tháng gần nhất."
+        }
+        if (!cleanFrom.isBefore(clampedTo)) {
+            return "Ngày bắt đầu phải nhỏ hơn ngày kết thúc."
+        }
+        if (clampedTo.isAfter(maxEndForFrom)) {
+            return "Mỗi lần truy vấn tối đa 1 tháng lịch."
+        }
+        _uiState.update {
+            it.copy(
+                selectedRange = null,
+                customRange = CustomDateRange(from = cleanFrom, to = clampedTo, label = label),
+            )
+        }
+        loadAll(silent = false)
+        return null
     }
 
     fun selectMetric(metric: TelemetryMetric) {
@@ -81,13 +136,20 @@ class NodeDetailViewModel(
     }
 
     private fun loadAll(silent: Boolean) {
-        val range = _uiState.value.selectedRange
+        val currentState = _uiState.value
+        val presetRange = currentState.selectedRange
+        val custom = currentState.customRange
         viewModelScope.launch {
             if (!silent) {
                 _uiState.update { it.copy(loading = true, errorMessage = null) }
             }
-            val to = nowProvider().minusSeconds(1).truncatedTo(ChronoUnit.MILLIS)
-            val from = to.minus(range.hours, ChronoUnit.HOURS)
+            val (from, to) = if (custom != null) {
+                custom.from to custom.to
+            } else {
+                val end = nowProvider().minusSeconds(1).truncatedTo(ChronoUnit.MILLIS)
+                val start = end.minus((presetRange ?: HistoryRange.ONE_HOUR).hours, ChronoUnit.HOURS)
+                start to end
+            }
 
             val statusResult = runCatching { repository.fetchNodeStatus(nodeId) }
             val telemetryResult = runCatching {
@@ -219,5 +281,10 @@ class NodeDetailViewModel(
     override fun onCleared() {
         pollJob?.cancel()
         super.onCleared()
+    }
+
+    companion object {
+        private fun shiftUtcMonths(instant: Instant, months: Long): Instant =
+            ZonedDateTime.ofInstant(instant, ZoneOffset.UTC).plusMonths(months).toInstant()
     }
 }
