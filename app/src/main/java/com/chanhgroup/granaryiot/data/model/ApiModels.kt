@@ -74,6 +74,9 @@ data class TelemetryDto(
     val alertActive: Boolean,
     val intervalSec: Int,
     val receivedAt: String,
+    val gasRaw: Int? = null,
+    val gasWarmup: Boolean? = null,
+    val gasAlertActive: Boolean? = null,
 )
 
 @Serializable
@@ -141,16 +144,107 @@ data class PingCommandRequest(
 )
 
 @Serializable
+data class FanMargins(
+    val fanAhOnGm3: Double,
+    val fanAhKeepGm3: Double,
+    val fanCoolOnC: Double,
+    val fanCoolKeepC: Double,
+    val cmd: String = "setFanMargins",
+) {
+    fun valid(): Boolean = listOf(fanAhOnGm3, fanAhKeepGm3, fanCoolOnC, fanCoolKeepC).all { it.isFinite() && it in 0.0..20.0 } &&
+        fanAhKeepGm3 <= fanAhOnGm3 && fanCoolKeepC <= fanCoolOnC
+}
+
+@Serializable
+data class AlertThresholds(
+    val tempHighC: Double,
+    val tempClearC: Double,
+    val humidityHighPct: Double,
+    val humidityClearPct: Double,
+    val gasHighRaw: Int,
+    val gasClearRaw: Int,
+    val cmd: String = "setAlertThresholds",
+) {
+    fun valid(): Boolean = validWithMinTemperature(0.0)
+
+    internal fun validWithMinTemperature(minTemp: Double): Boolean = tempHighC.isFinite() && tempClearC.isFinite() &&
+        tempHighC in minTemp..100.0 && tempClearC in minTemp..100.0 && tempClearC < tempHighC &&
+        humidityHighPct.isFinite() && humidityClearPct.isFinite() &&
+        humidityHighPct in 0.0..100.0 && humidityClearPct in 0.0..100.0 && humidityClearPct < humidityHighPct &&
+        gasHighRaw in 0..4095 && gasClearRaw in 0..4095 && gasClearRaw < gasHighRaw
+}
+
+@Serializable
+data class CommandStateDto(
+    val ledOn: Boolean? = null,
+    val tempHighC: Double? = null,
+    val tempClearC: Double? = null,
+    val humidityHighPct: Double? = null,
+    val humidityClearPct: Double? = null,
+    val gasHighRaw: Int? = null,
+    val gasClearRaw: Int? = null,
+    val fanOn: Boolean? = null,
+    val fanMode: String? = null,
+    val fanStatus: String? = null,
+    val fanAhOnGm3: Double? = null,
+    val fanAhKeepGm3: Double? = null,
+    val fanCoolOnC: Double? = null,
+    val fanCoolKeepC: Double? = null,
+) {
+    fun fanMargins(): FanMargins? {
+        return FanMargins(fanAhOnGm3 ?: return null, fanAhKeepGm3 ?: return null,
+            fanCoolOnC ?: return null, fanCoolKeepC ?: return null).takeIf { it.valid() }
+    }
+
+    fun validFan(): Boolean = when (fanMode) {
+        "manual" -> (fanOn == true && fanStatus == "on_manual") || (fanOn == false && fanStatus == "off_manual")
+        "auto" -> when (fanStatus) {
+            "on_humidity", "on_temperature" -> fanOn == true
+            "idle", "blocked_outdoor_humid", "blocked_outdoor_warm", "blocked_sensor_fault" -> fanOn == false
+            else -> false
+        }
+        else -> false
+    }
+
+    fun thresholds(): AlertThresholds? {
+        val t = AlertThresholds(tempHighC ?: return null, tempClearC ?: return null,
+            humidityHighPct ?: return null, humidityClearPct ?: return null,
+            gasHighRaw ?: return null, gasClearRaw ?: return null)
+        return t.takeIf { it.validWithMinTemperature(-40.0) }
+    }
+}
+
+@Serializable
+data class CommandAckDto(
+    val requestId: String,
+    val cmd: String? = null,
+    val ok: Boolean,
+    val error: String? = null,
+    val state: CommandStateDto? = null,
+)
+
+@Serializable
 data class CommandRecordDto(
     val id: String,
     val nodeId: String,
     val requestId: String,
     val status: String,
+    val response: CommandAckDto? = null,
+    val respondedAt: String? = null,
 )
 
 @Serializable
 data class UpdateIntervalConfigRequest(
     val intervalSec: Int,
+)
+
+@Serializable
+data class ConfigAckDto(
+    val requestId: String,
+    val type: String? = null,
+    val ok: Boolean,
+    val intervalSec: Int? = null,
+    val error: String? = null,
 )
 
 @Serializable
@@ -160,4 +254,6 @@ data class ConfigRecordDto(
     val requestId: String,
     val intervalSec: Int,
     val status: String,
+    val response: ConfigAckDto? = null,
+    val respondedAt: String? = null,
 )

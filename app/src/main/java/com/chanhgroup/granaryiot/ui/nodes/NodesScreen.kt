@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.chanhgroup.granaryiot.core.time.TimeFormatter
 import com.chanhgroup.granaryiot.data.model.NodeDashboardItem
+import com.chanhgroup.granaryiot.ui.components.gasSummary
 import com.chanhgroup.granaryiot.ui.theme.GranaryAmber
 import com.chanhgroup.granaryiot.ui.theme.GranaryGreen
 import com.chanhgroup.granaryiot.ui.theme.GranaryGreenDark
@@ -212,7 +213,7 @@ fun NodesScreen(
                                                 )
                                                 Spacer(modifier = Modifier.width(8.dp))
                                                 Text(
-                                                    text = "Cảnh báo đang kích hoạt tại: ${activeAlertNodes.joinToString(", ") { it.node.name }}. Bấm để xem chi tiết →",
+                                                    text = "Telemetry cuối báo cảnh báo tại: ${activeAlertNodes.joinToString(", ") { it.node.name }} (có thể đã cũ). Bấm để xem chi tiết →",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = GranaryRed,
@@ -262,7 +263,7 @@ private fun OverviewHeroBanner(
                 text = if (alertNodes > 0) {
                     "$alertNodes kho đang có cảnh báo vượt ngưỡng"
                 } else {
-                    "Tất cả kho hoạt động ổn định"
+                    "Trạng thái cảnh báo theo telemetry gần nhất; có thể chưa xác định"
                 },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
@@ -377,7 +378,7 @@ private fun NodeCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "Chưa có dữ liệu telemetry trong 24 giờ qua.",
+                        text = "Không có hoặc không đọc được telemetry; trạng thái chưa xác định.",
                         style = MaterialTheme.typography.bodySmall,
                         color = GranarySlate,
                         modifier = Modifier.padding(12.dp),
@@ -386,7 +387,7 @@ private fun NodeCard(
             } else {
                 if (latest.alertActive) {
                     AlertInlineTag(
-                        text = "Cảnh báo vượt ngưỡng nhiệt độ / độ ẩm đang kích hoạt!",
+                        text = "Telemetry gần nhất báo có cảnh báo.",
                         color = GranaryRed,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -399,7 +400,6 @@ private fun NodeCard(
                     Spacer(modifier = Modifier.height(8.dp))
                 }
 
-                // 3 KPI tiles: Indoor Temp, Indoor Humidity, Outdoor Temp/Hum
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -418,6 +418,12 @@ private fun NodeCard(
                         accent = if (latest.humidityPct >= 75.0) GranaryRed else SensorHumidityColor,
                         modifier = Modifier.weight(1f),
                     )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     SensorKpiTile(
                         icon = Icons.Default.WbSunny,
                         label = "Ngoài trời",
@@ -429,8 +435,17 @@ private fun NodeCard(
                         accent = SensorGasColor,
                         modifier = Modifier.weight(1f),
                     )
+                    SensorKpiTile(
+                        icon = Icons.Default.Air,
+                        label = "Khí gas (ADC)",
+                        value = latest.gasRaw?.takeIf { it in 0..4095 }?.toString() ?: "--",
+                        accent = if (latest.gasAlertActive == true) GranaryRed else SensorGasColor,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
 
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(gasSummary(latest), style = MaterialTheme.typography.bodySmall, color = if (latest.gasAlertActive == true) GranaryRed else GranarySlate)
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
@@ -476,7 +491,7 @@ private fun NodeCard(
 
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Cập nhật: ${TimeFormatter.formatRelative(latest.receivedAt, now)} • ${TimeFormatter.formatLocal(latest.receivedAt)}",
+                    text = "Telemetry cuối (có thể đã cũ): ${TimeFormatter.formatRelative(latest.receivedAt, now)} • ${TimeFormatter.formatLocal(latest.receivedAt)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = GranarySlate,
                 )

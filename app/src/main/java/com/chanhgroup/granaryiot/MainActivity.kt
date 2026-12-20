@@ -27,6 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -133,7 +136,9 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                             composable("nodes") {
-                                val vm = remember { NodesViewModel(container.repository) }
+                                val vm: NodesViewModel = viewModel(factory = viewModelFactory {
+                                    initializer { NodesViewModel(container.repository) }
+                                })
                                 val lifecycleOwner = LocalLifecycleOwner.current
                                 DisposableEffect(lifecycleOwner, vm) {
                                     val observer = LifecycleEventObserver { _, event ->
@@ -175,12 +180,9 @@ class MainActivity : ComponentActivity() {
                                 arguments = listOf(navArgument("nodeId") { type = NavType.StringType }),
                             ) { entry ->
                                 val nodeId = entry.arguments?.getString("nodeId").orEmpty()
-                                val vm = remember(nodeId) {
-                                    NodeDetailViewModel(
-                                        nodeId = nodeId,
-                                        repository = container.repository,
-                                    )
-                                }
+                                val vm: NodeDetailViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory {
+                                    initializer { NodeDetailViewModel(nodeId = nodeId, repository = container.repository) }
+                                })
                                 val lifecycleOwner = LocalLifecycleOwner.current
                                 DisposableEffect(lifecycleOwner, vm) {
                                     val observer = LifecycleEventObserver { _, event ->

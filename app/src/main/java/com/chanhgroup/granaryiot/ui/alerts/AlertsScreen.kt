@@ -184,6 +184,7 @@ private fun AlertCard(item: AlertListItem) {
     val (typeTitle, typeIcon) = when (alert.type) {
         "temp_high" -> "Nhiệt độ cao" to Icons.Default.Thermostat
         "humidity_high" -> "Độ ẩm cao" to Icons.Default.WaterDrop
+        "gas_high" -> "Nồng độ khí gas cao" to Icons.Default.Warning
         "sensor_fault" -> "Lỗi cảm biến" to Icons.Default.ErrorOutline
         "sensor_recovered" -> "Cảm biến hồi phục" to Icons.Default.CheckCircle
         else -> alert.type to Icons.Default.Warning
@@ -191,6 +192,7 @@ private fun AlertCard(item: AlertListItem) {
     val detailLine = when (alert.type) {
         "temp_high" -> "Giá trị: ${alert.payload.value?.let { "%.1f".format(it) } ?: "?"}°C (ngưỡng ${alert.payload.threshold ?: 35.0}°C)"
         "humidity_high" -> "Giá trị: ${alert.payload.value?.let { "%.1f".format(it) } ?: "?"}% (ngưỡng ${alert.payload.threshold ?: 75.0}%)"
+        "gas_high" -> "Giá trị thô: ${alert.payload.value ?: "?"} (ngưỡng ${alert.payload.threshold ?: "?"})"
         "sensor_fault" -> "Cảm biến: ${sensorName(alert.payload.sensor)} • Lỗi: ${alert.payload.error ?: "unknown"}"
         "sensor_recovered" -> "Cảm biến: ${sensorName(alert.payload.sensor)} đã hoạt động bình thường"
         else -> "Mã cảnh báo: ${alert.alertId}"

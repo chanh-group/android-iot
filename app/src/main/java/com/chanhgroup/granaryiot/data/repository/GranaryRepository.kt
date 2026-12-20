@@ -1,6 +1,8 @@
 package com.chanhgroup.granaryiot.data.repository
 
 import com.chanhgroup.granaryiot.core.storage.SessionStorage
+import com.chanhgroup.granaryiot.data.model.FanMargins
+import com.chanhgroup.granaryiot.data.model.AlertThresholds
 import com.chanhgroup.granaryiot.data.model.CommandRecordDto
 import com.chanhgroup.granaryiot.data.model.ConfigRecordDto
 import com.chanhgroup.granaryiot.data.model.NodeAccessDto
@@ -14,7 +16,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import java.time.Instant
-import java.time.temporal.ChronoUnit
 
 interface GranaryRepository {
     fun currentBaseUrl(): String
@@ -26,6 +27,7 @@ interface GranaryRepository {
     suspend fun fetchMyNodes(): List<NodeAccessDto>
     suspend fun fetchDashboardNodes(): List<NodeDashboardItem>
     suspend fun fetchNodeStatus(nodeId: String): NodePresenceDto
+    suspend fun fetchLatestNodeTelemetry(nodeId: String): TelemetryDto?
     suspend fun fetchNodeTelemetry(
         nodeId: String,
         fromUtc: String,
@@ -38,7 +40,11 @@ interface GranaryRepository {
     suspend fun sendSetFanModeManual(nodeId: String, on: Boolean): CommandRecordDto
     suspend fun sendSetFan(nodeId: String, on: Boolean): CommandRecordDto
     suspend fun sendSetLed(nodeId: String, on: Boolean): CommandRecordDto
+    suspend fun sendFanMargins(nodeId: String, margins: FanMargins): CommandRecordDto
+    suspend fun sendThresholds(nodeId: String, thresholds: AlertThresholds): CommandRecordDto
+    suspend fun fetchCommand(nodeId: String, requestId: String): CommandRecordDto
     suspend fun sendPing(nodeId: String): CommandRecordDto
+    suspend fun fetchConfig(nodeId: String, requestId: String): ConfigRecordDto
     suspend fun sendIntervalConfig(nodeId: String, intervalSec: Int): ConfigRecordDto
 }
 
@@ -83,20 +89,11 @@ class DefaultGranaryRepository(
 
     override suspend fun fetchDashboardNodes(): List<NodeDashboardItem> = coroutineScope {
         val nodes = apiClient.getMyNodes()
-        val to = nowProvider().minusSeconds(1).truncatedTo(ChronoUnit.MILLIS)
-        val from = to.minus(24, ChronoUnit.HOURS)
         nodes.map { node ->
             async {
                 val presenceDeferred = async { runCatching { apiClient.getNodeStatus(node.nodeId) }.getOrNull() }
                 val telemetryDeferred = async {
-                    runCatching {
-                        apiClient.getNodeTelemetry(
-                            nodeId = node.nodeId,
-                            fromUtc = from.toString(),
-                            toUtc = to.toString(),
-                            limit = 500,
-                        ).lastOrNull()
-                    }.getOrNull()
+                    runCatching { apiClient.getLatestNodeTelemetry(node.nodeId) }.getOrNull()
                 }
                 NodeDashboardItem(
                     node = node,
@@ -109,6 +106,9 @@ class DefaultGranaryRepository(
 
     override suspend fun fetchNodeStatus(nodeId: String): NodePresenceDto =
         apiClient.getNodeStatus(nodeId)
+
+    override suspend fun fetchLatestNodeTelemetry(nodeId: String): TelemetryDto? =
+        apiClient.getLatestNodeTelemetry(nodeId)
 
     override suspend fun fetchNodeTelemetry(
         nodeId: String,
@@ -132,8 +132,20 @@ class DefaultGranaryRepository(
     override suspend fun sendSetLed(nodeId: String, on: Boolean): CommandRecordDto =
         apiClient.sendSetLed(nodeId, on)
 
+    override suspend fun sendFanMargins(nodeId: String, margins: FanMargins): CommandRecordDto =
+        apiClient.sendFanMargins(nodeId, margins)
+
+    override suspend fun sendThresholds(nodeId: String, thresholds: AlertThresholds): CommandRecordDto =
+        apiClient.sendThresholds(nodeId, thresholds)
+
+    override suspend fun fetchCommand(nodeId: String, requestId: String): CommandRecordDto =
+        apiClient.getCommand(nodeId, requestId)
+
     override suspend fun sendPing(nodeId: String): CommandRecordDto =
         apiClient.sendPing(nodeId)
+
+    override suspend fun fetchConfig(nodeId: String, requestId: String): ConfigRecordDto =
+        apiClient.getConfig(nodeId, requestId)
 
     override suspend fun sendIntervalConfig(nodeId: String, intervalSec: Int): ConfigRecordDto =
         apiClient.sendIntervalConfig(nodeId, intervalSec)

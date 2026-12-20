@@ -1,6 +1,8 @@
 package com.chanhgroup.granaryiot.data.remote
 
 import com.chanhgroup.granaryiot.core.storage.SessionStorage
+import com.chanhgroup.granaryiot.data.model.FanMargins
+import com.chanhgroup.granaryiot.data.model.AlertThresholds
 import com.chanhgroup.granaryiot.data.model.ApiErrorResponse
 import com.chanhgroup.granaryiot.data.model.CommandRecordDto
 import com.chanhgroup.granaryiot.data.model.ConfigRecordDto
@@ -17,15 +19,17 @@ import com.chanhgroup.granaryiot.data.model.SetLedRequest
 import com.chanhgroup.granaryiot.data.model.TelemetryDto
 import com.chanhgroup.granaryiot.data.model.UpdateIntervalConfigRequest
 import com.chanhgroup.granaryiot.data.model.UserDto
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.IOException
 
 class ApiException(
@@ -84,6 +88,12 @@ class GranaryApiClient(
         return execute(Request.Builder().url(url).get().build())
     }
 
+    suspend fun getLatestNodeTelemetry(nodeId: String): TelemetryDto? {
+        val url = "${sessionStorage.getBaseUrl()}/api/nodes".toHttpUrl().newBuilder()
+            .addPathSegment(nodeId).addPathSegment("telemetry").addPathSegment("latest").build()
+        return execute(Request.Builder().url(url).get().build())
+    }
+
     suspend fun getNodeTelemetry(
         nodeId: String,
         fromUtc: String,
@@ -97,6 +107,7 @@ class GranaryApiClient(
             .addQueryParameter("from", fromUtc)
             .addQueryParameter("to", toUtc)
             .addQueryParameter("limit", limit.toString())
+            .addQueryParameter("order", "latest")
             .build()
         return execute(Request.Builder().url(url).get().build())
     }
@@ -122,6 +133,24 @@ class GranaryApiClient(
 
     suspend fun sendSetLed(nodeId: String, on: Boolean): CommandRecordDto =
         postCommand(nodeId, json.encodeToString(SetLedRequest(on = on)))
+
+    suspend fun sendFanMargins(nodeId: String, margins: FanMargins): CommandRecordDto =
+        postCommand(nodeId, json.encodeToString(margins))
+
+    suspend fun sendThresholds(nodeId: String, thresholds: AlertThresholds): CommandRecordDto =
+        postCommand(nodeId, json.encodeToString(thresholds))
+
+    suspend fun getCommand(nodeId: String, requestId: String): CommandRecordDto {
+        val url = "${sessionStorage.getBaseUrl()}/api/nodes".toHttpUrl().newBuilder()
+            .addPathSegment(nodeId).addPathSegment("commands").addPathSegment(requestId).build()
+        return execute(Request.Builder().url(url).get().build())
+    }
+
+    suspend fun getConfig(nodeId: String, requestId: String): ConfigRecordDto {
+        val url = "${sessionStorage.getBaseUrl()}/api/nodes".toHttpUrl().newBuilder()
+            .addPathSegment(nodeId).addPathSegment("config").addPathSegment(requestId).build()
+        return execute(Request.Builder().url(url).get().build())
+    }
 
     suspend fun sendPing(nodeId: String): CommandRecordDto =
         postCommand(nodeId, json.encodeToString(PingCommandRequest()))
@@ -155,30 +184,41 @@ class GranaryApiClient(
         return execute(request)
     }
 
-    private suspend inline fun <reified T> execute(request: Request): T = withContext(Dispatchers.IO) {
-        okHttpClient.newCall(request).execute().use { response ->
+    private suspend inline fun <reified T> execute(request: Request): T = executeCall(request) { response ->
+        val rawBody = response.body?.string().orEmpty()
+        if (!response.isSuccessful) {
+            val errorCode = runCatching {
+                json.decodeFromString<ApiErrorResponse>(rawBody).error
+            }.getOrDefault("http_${response.code}")
+            throw ApiException(statusCode = response.code, errorCode = errorCode)
+        }
+        json.decodeFromString(rawBody)
+    }
+
+    private suspend fun executeNoContent(request: Request) = executeCall(request) { response ->
+        if (!response.isSuccessful) {
             val rawBody = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                val errorCode = runCatching {
-                    json.decodeFromString<ApiErrorResponse>(rawBody).error
-                }.getOrDefault("http_${response.code}")
-                throw ApiException(statusCode = response.code, errorCode = errorCode)
-            }
-            json.decodeFromString(rawBody)
+            val errorCode = runCatching {
+                json.decodeFromString<ApiErrorResponse>(rawBody).error
+            }.getOrDefault("http_${response.code}")
+            throw ApiException(statusCode = response.code, errorCode = errorCode)
         }
     }
 
-    private suspend fun executeNoContent(request: Request) = withContext(Dispatchers.IO) {
-        okHttpClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                val rawBody = response.body?.string().orEmpty()
-                val errorCode = runCatching {
-                    json.decodeFromString<ApiErrorResponse>(rawBody).error
-                }.getOrDefault("http_${response.code}")
-                throw ApiException(statusCode = response.code, errorCode = errorCode)
-            }
+    private suspend fun <T> executeCall(request: Request, process: (Response) -> T): T =
+        suspendCancellableCoroutine { continuation ->
+            val call = okHttpClient.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    continuation.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resumeWith(runCatching { response.use(process) })
+                }
+            })
         }
-    }
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()

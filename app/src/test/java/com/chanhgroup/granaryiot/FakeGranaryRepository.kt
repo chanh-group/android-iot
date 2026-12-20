@@ -47,6 +47,8 @@ open class FakeGranaryRepository : GranaryRepository {
         statusMayBeStale = true,
     )
 
+    override suspend fun fetchLatestNodeTelemetry(nodeId: String): TelemetryDto? = sampleTelemetry(nodeId)
+
     override suspend fun fetchNodeTelemetry(
         nodeId: String,
         fromUtc: String,
@@ -82,8 +84,21 @@ open class FakeGranaryRepository : GranaryRepository {
     override suspend fun sendSetLed(nodeId: String, on: Boolean) =
         CommandRecordDto("c4", nodeId, "req-4", "published")
 
+    override suspend fun sendFanMargins(nodeId: String, margins: com.chanhgroup.granaryiot.data.model.FanMargins) =
+        CommandRecordDto("c7", nodeId, "req-7", "published")
+
+    override suspend fun sendThresholds(nodeId: String, thresholds: com.chanhgroup.granaryiot.data.model.AlertThresholds) =
+        CommandRecordDto("c6", nodeId, "req-6", "published")
+
+    override suspend fun fetchCommand(nodeId: String, requestId: String) =
+        CommandRecordDto("c", nodeId, requestId, "published")
+
     override suspend fun sendPing(nodeId: String) =
         CommandRecordDto("c5", nodeId, "req-5", "published")
+
+    override suspend fun fetchConfig(nodeId: String, requestId: String) =
+        ConfigRecordDto("cfg1", nodeId, requestId, 15, "applied",
+            com.chanhgroup.granaryiot.data.model.ConfigAckDto(requestId, "configAck", true, 15), "2026-12-17T12:00:00Z")
 
     override suspend fun sendIntervalConfig(nodeId: String, intervalSec: Int) =
         ConfigRecordDto("cfg1", nodeId, "req-cfg-1", intervalSec, "published")

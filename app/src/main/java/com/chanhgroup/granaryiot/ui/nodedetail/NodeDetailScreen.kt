@@ -51,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -59,6 +60,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDateRangePickerState
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -71,12 +73,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.chanhgroup.granaryiot.data.model.FanMargins
+import com.chanhgroup.granaryiot.data.model.AlertThresholds
 import com.chanhgroup.granaryiot.core.time.TimeFormatter
 import com.chanhgroup.granaryiot.ui.components.TelemetryLineChart
 import com.chanhgroup.granaryiot.ui.components.TelemetryMetric
+import com.chanhgroup.granaryiot.ui.components.gasSummary
 import com.chanhgroup.granaryiot.ui.theme.GranaryAmber
 import com.chanhgroup.granaryiot.ui.theme.GranaryGreen
 import com.chanhgroup.granaryiot.ui.theme.GranaryRed
@@ -84,6 +91,7 @@ import com.chanhgroup.granaryiot.ui.theme.GranarySlate
 import com.chanhgroup.granaryiot.ui.theme.SensorGasColor
 import com.chanhgroup.granaryiot.ui.theme.SensorHumidityColor
 import com.chanhgroup.granaryiot.ui.theme.SensorTempColor
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -174,14 +182,14 @@ fun NodeDetailScreen(
             item {
                 SectionCard {
                     Text(
-                        text = "Cảm biến Trong kho & Ngoài trời",
+                        text = "Cảm biến trong kho",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     val latest = state.latest
                     if (latest == null) {
-                        Text("Chưa có dữ liệu telemetry trong khoảng thời gian này.", color = GranarySlate)
+                        Text("Không có hoặc không đọc được telemetry; trạng thái chưa xác định.", color = GranarySlate)
                     } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -201,6 +209,12 @@ fun NodeDetailScreen(
                                 accent = if (latest.humidityPct >= 75.0) GranaryRed else SensorHumidityColor,
                                 modifier = Modifier.weight(1f),
                             )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             DetailKpiTile(
                                 icon = Icons.Default.Air,
                                 label = "AH trong kho",
@@ -208,7 +222,16 @@ fun NodeDetailScreen(
                                 accent = GranaryGreen,
                                 modifier = Modifier.weight(1f),
                             )
+                            DetailKpiTile(
+                                icon = Icons.Default.Air,
+                                label = "Khí gas (ADC)",
+                                value = latest.gasRaw?.takeIf { it in 0..4095 }?.toString() ?: "--",
+                                accent = if (latest.gasAlertActive == true) GranaryRed else SensorGasColor,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text("Cảm biến ngoài trời", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -228,6 +251,12 @@ fun NodeDetailScreen(
                                 accent = SensorHumidityColor,
                                 modifier = Modifier.weight(1f),
                             )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             DetailKpiTile(
                                 icon = Icons.Default.Air,
                                 label = "AH ngoài trời",
@@ -235,7 +264,10 @@ fun NodeDetailScreen(
                                 accent = GranarySlate,
                                 modifier = Modifier.weight(1f),
                             )
+                            Spacer(modifier = Modifier.weight(1f))
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(gasSummary(latest), style = MaterialTheme.typography.bodySmall, color = if (latest.gasAlertActive == true) GranaryRed else GranarySlate)
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             modifier = Modifier
@@ -263,13 +295,13 @@ fun NodeDetailScreen(
                         if (latest.alertActive) {
                             Spacer(modifier = Modifier.height(8.dp))
                             InlineBanner(
-                                text = "CẢNH BÁO: Kho đang vượt ngưỡng nhiệt độ (≥35°C) hoặc độ ẩm (≥75%)!",
+                                text = "Telemetry cuối báo có cảnh báo (có thể đã cũ).",
                                 color = GranaryRed,
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Nhận lúc: ${TimeFormatter.formatLocal(latest.receivedAt)} (seq #${latest.seq})",
+                            text = "Telemetry cuối${if (state.latestReadFailed) " (không cập nhật được; có thể đã cũ)" else " (có thể đã cũ)"}: ${TimeFormatter.formatLocal(latest.receivedAt)} (seq #${latest.seq})",
                             style = MaterialTheme.typography.labelSmall,
                             color = GranarySlate,
                         )
@@ -315,7 +347,10 @@ fun NodeDetailScreen(
                                     modifier = Modifier.size(16.dp),
                                 )
                             },
-                            label = { Text(state.customRange?.label ?: "Tùy chọn") },
+                            label = {
+                                val custom = state.customRange
+                                Text(if (custom == null) "Tùy chọn" else "${TimeFormatter.formatLocal(custom.from.toString())} – ${TimeFormatter.formatLocal(custom.to.toString())} (không gồm cuối)")
+                            },
                         )
                     }
                     rangeValidationError?.let { err ->
@@ -337,15 +372,21 @@ fun NodeDetailScreen(
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    TelemetryLineChart(
-                        telemetryAsc = state.telemetryAsc,
-                        metric = state.selectedMetric,
-                    )
+                    if (state.historyLoading && state.telemetryAsc.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(modifier = Modifier.semantics { contentDescription = "Đang tải lịch sử" })
+                        }
+                    } else {
+                        TelemetryLineChart(
+                            telemetryAsc = state.telemetryAsc,
+                            metric = state.selectedMetric,
+                        )
+                    }
                 }
 
                 if (showDateRangePicker) {
                     val pickerState = rememberDateRangePickerState()
-                    val fmt = remember { DateTimeFormatter.ofPattern("dd/MM").withZone(ZoneId.systemDefault()) }
+                    val fmt = remember { DateTimeFormatter.ofPattern("dd/MM") }
                     DatePickerDialog(
                         onDismissRequest = { showDateRangePicker = false },
                         confirmButton = {
@@ -356,12 +397,15 @@ fun NodeDetailScreen(
                                     if (startMs == null || endMs == null) {
                                         rangeValidationError = "Vui lòng chọn cả ngày bắt đầu và kết thúc."
                                     } else {
-                                        val startInstant = Instant.ofEpochMilli(startMs)
-                                        val endInstant = Instant.ofEpochMilli(endMs + 86_399_000L)
-                                        val label = "${fmt.format(startInstant)}–${fmt.format(Instant.ofEpochMilli(endMs))}"
+                                        val zone = ZoneId.systemDefault()
+                                        val startDate = Instant.ofEpochMilli(startMs).atZone(ZoneOffset.UTC).toLocalDate()
+                                        val endDate = Instant.ofEpochMilli(endMs).atZone(ZoneOffset.UTC).toLocalDate()
+                                        val startInstant = startDate.atStartOfDay(zone).toInstant()
+                                        val endInstant = endDate.plusDays(1).atStartOfDay(zone).toInstant()
+                                        val label = "${fmt.format(startDate)}–${fmt.format(endDate)}"
                                         rangeValidationError = viewModel.selectCustomRange(startInstant, endInstant, label)
+                                        if (rangeValidationError == null) showDateRangePicker = false
                                     }
-                                    showDateRangePicker = false
                                 },
                             ) { Text("Áp dụng") }
                         },
@@ -369,6 +413,10 @@ fun NodeDetailScreen(
                             TextButton(onClick = { showDateRangePicker = false }) { Text("Hủy") }
                         },
                     ) {
+                        Column {
+                        rangeValidationError?.let { error ->
+                            Text(error, color = GranaryRed, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+                        }
                         DateRangePicker(
                             state = pickerState,
                             title = {
@@ -380,6 +428,7 @@ fun NodeDetailScreen(
                             },
                             modifier = Modifier.height(460.dp),
                         )
+                        }
                     }
                 }
             }
@@ -387,11 +436,12 @@ fun NodeDetailScreen(
             // Actuator Control Card (Fan Auto/Manual + LED + Ping)
             item {
                 ControlCard(
-                    currentMode = state.latest?.fanMode ?: state.presence?.fanMode ?: "auto",
-                    currentFanOn = state.latest?.fanOn == true,
-                    currentFanStatus = state.latest?.fanStatus,
-                    currentLedOn = state.latest?.ledOn == true,
-                    inFlight = state.commandInFlight,
+                    currentMode = if (state.fanUncertain) null else state.acknowledgedFan?.fanMode ?: state.latest?.fanMode,
+                    currentFanOn = if (state.fanUncertain) null else state.acknowledgedFan?.fanOn ?: state.latest?.fanOn,
+                    currentFanStatus = if (state.fanUncertain) null else state.acknowledgedFan?.fanStatus ?: state.latest?.fanStatus,
+                    currentLedOn = if (state.ledUncertain) null else state.acknowledgedLedOn ?: state.latest?.ledOn,
+                    inFlight = state.commandInFlight || state.savingConfig,
+
                     message = state.commandMessage,
                     success = state.commandSuccess,
                     onSetFanAuto = viewModel::sendFanAuto,
@@ -401,11 +451,21 @@ fun NodeDetailScreen(
                 )
             }
 
+            item {
+                ThresholdCard(state.thresholds, state.thresholdMessage, state.commandInFlight || state.savingConfig,
+                    viewModel::sendPing, viewModel::updateThresholds)
+            }
+
+            item {
+                FanMarginsCard(state.fanMargins, state.fanMarginsMessage, state.commandInFlight || state.savingConfig,
+                    viewModel::sendPing, viewModel::updateFanMargins)
+            }
+
             // Telemetry Interval Config Card (5..30s)
             item {
                 IntervalConfigCard(
-                    appliedIntervalSec = state.latest?.intervalSec ?: state.presence?.intervalSec ?: 10,
-                    saving = state.savingConfig,
+                    appliedIntervalSec = state.appliedIntervalSec,
+                    saving = state.savingConfig || state.commandInFlight,
                     message = state.configMessage,
                     success = state.configSuccess,
                     onUpdateInterval = viewModel::updateIntervalSec,
@@ -503,10 +563,10 @@ private fun InlineBanner(text: String, color: Color) {
 
 @Composable
 private fun ControlCard(
-    currentMode: String,
-    currentFanOn: Boolean,
+    currentMode: String?,
+    currentFanOn: Boolean?,
     currentFanStatus: String?,
-    currentLedOn: Boolean,
+    currentLedOn: Boolean?,
     inFlight: Boolean,
     message: String?,
     success: Boolean,
@@ -516,6 +576,7 @@ private fun ControlCard(
     onPing: () -> Unit,
 ) {
     val isAuto = currentMode.equals("auto", ignoreCase = true)
+    val isManual = currentMode.equals("manual", ignoreCase = true)
     SectionCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -532,7 +593,7 @@ private fun ControlCard(
                 color = if (isAuto) GranaryGreen.copy(alpha = 0.13f) else GranaryAmber.copy(alpha = 0.15f),
             ) {
                 Text(
-                    text = if (isAuto) "TỰ ĐỘNG" else "THỦ CÔNG",
+                    text = if (currentMode == null) "CHƯA RÕ" else if (isAuto) "TỰ ĐỘNG" else "THỦ CÔNG",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (isAuto) GranaryGreen else GranaryAmber,
@@ -553,15 +614,15 @@ private fun ControlCard(
             ModeTabButton(
                 label = "Tự động (Auto)",
                 selected = isAuto,
-                enabled = !inFlight,
+                enabled = !inFlight && !isAuto,
                 onClick = onSetFanAuto,
                 modifier = Modifier.weight(1f),
             )
             ModeTabButton(
                 label = "Thủ công (Manual)",
-                selected = !isAuto,
-                enabled = !inFlight,
-                onClick = { onSetFanManual(currentFanOn) },
+                selected = isManual,
+                enabled = !inFlight && !isManual && currentFanOn != null,
+                onClick = { onSetFanManual(currentFanOn == true) },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -571,10 +632,11 @@ private fun ControlCard(
         ActuatorControlRow(
             icon = Icons.Default.Air,
             title = "Quạt hút xả",
-            subtitle = "${if (currentFanOn) "Đang BẬT" else "Đang TẮT"} • ${fanStatusLabel(currentFanStatus)}",
-            isOn = currentFanOn,
+            subtitle = if (currentFanOn == null) "Chưa xác nhận trạng thái" else "${if (currentFanOn == true) "BẬT" else "TẮT"} • ${fanStatusLabel(currentFanStatus)} (trạng thái gần nhất)",
+            isOn = currentFanOn == true,
             activeColor = GranaryGreen,
-            enabled = !inFlight,
+            enabled = !inFlight && isManual,
+            showControls = isManual,
             onTurnOn = { onSetFanManual(true) },
             onTurnOff = { onSetFanManual(false) },
         )
@@ -584,8 +646,8 @@ private fun ControlCard(
         ActuatorControlRow(
             icon = Icons.Default.Lightbulb,
             title = "Đèn LED trạng thái",
-            subtitle = if (currentLedOn) "Đang BẬT" else "Đang TẮT",
-            isOn = currentLedOn,
+            subtitle = when (currentLedOn) { true -> "BẬT (trạng thái gần nhất)"; false -> "TẮT (trạng thái gần nhất)"; null -> "Chưa biết trạng thái" },
+            isOn = currentLedOn == true,
             activeColor = GranaryAmber,
             enabled = !inFlight,
             onTurnOn = { onSetLed(true) },
@@ -606,12 +668,12 @@ private fun ControlCard(
 
         if (inFlight) {
             Spacer(modifier = Modifier.height(10.dp))
-            InlineBanner(text = "Đang gửi lệnh tới node...", color = GranaryAmber)
-        }
-
-        message?.let { msg ->
-            Spacer(modifier = Modifier.height(10.dp))
-            InlineBanner(text = msg, color = if (success) GranaryGreen else GranaryRed)
+            InlineBanner(text = message ?: "Đang gửi lệnh tới node...", color = GranaryAmber)
+        } else {
+            message?.let { msg ->
+                Spacer(modifier = Modifier.height(10.dp))
+                InlineBanner(text = msg, color = if (success) GranaryGreen else GranaryRed)
+            }
         }
     }
 }
@@ -661,6 +723,7 @@ private fun ActuatorControlRow(
     enabled: Boolean,
     onTurnOn: () -> Unit,
     onTurnOff: () -> Unit,
+    showControls: Boolean = true,
 ) {
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -697,7 +760,7 @@ private fun ActuatorControlRow(
                     )
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (showControls) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilledTonalButton(
                     onClick = onTurnOn,
                     enabled = enabled,
@@ -725,8 +788,99 @@ private fun ActuatorControlRow(
 }
 
 @Composable
+private fun ThresholdCard(
+    current: AlertThresholds?, message: String?, busy: Boolean,
+    onRead: () -> Unit, onSave: (AlertThresholds) -> Unit,
+) {
+    var editing by remember(current) { mutableStateOf(false) }
+    var fields by remember(current) { mutableStateOf(List(6) { 0.0 }) }
+    SectionCard {
+        Text("Ngưỡng cảnh báo", style = MaterialTheme.typography.titleMedium)
+        Text(message ?: "Ngưỡng được node xác nhận gần nhất.", style = MaterialTheme.typography.bodySmall)
+        if (current != null) {
+            Text("Nhiệt: ${current.tempHighC} / ${current.tempClearC} °C • Ẩm: ${current.humidityHighPct} / ${current.humidityClearPct} % • Gas: ${current.gasHighRaw} / ${current.gasClearRaw} (cảnh báo / hồi phục)")
+        }
+        Row {
+            TextButton(onClick = { editing = false; onRead() }, enabled = !busy) { Text("Đọc từ node (Ping)") }
+            TextButton(onClick = {
+                if (current != null) {
+                    fields = listOf(current.tempHighC, current.tempClearC, current.humidityHighPct, current.humidityClearPct, current.gasHighRaw.toDouble(), current.gasClearRaw.toDouble())
+                    editing = true
+                }
+            }, enabled = !busy && current != null) { Text("Chỉnh sửa") }
+        }
+        if (editing && current != null) {
+            Text("Quạt dùng chung ngưỡng nhiệt/ẩm; điều kiện ngoài trời có thể chặn quạt. Gas không bật quạt.", style = MaterialTheme.typography.bodySmall)
+            Text("DHT đo nhiệt độ hợp lệ đến 80 °C; ngưỡng cảnh báo trên 80 °C sẽ không kích hoạt cảnh báo nhiệt.", style = MaterialTheme.typography.bodySmall)
+            Text("Gas: ADC 12-bit, tối đa 4095.", style = MaterialTheme.typography.bodySmall)
+            val labels = listOf("Nhiệt cảnh báo °C", "Nhiệt hồi phục °C", "Ẩm cảnh báo %", "Ẩm hồi phục %", "Gas cảnh báo", "Gas hồi phục")
+            val editable = fields.indices.all { index ->
+                val max = if (index < 4) 100.0 else 4095.0
+                fields[index].isFinite() && fields[index] in 0.0..max && fields[index] % 1.0 == 0.0
+            }
+            labels.forEachIndexed { index, label ->
+                val max = if (index < 4) 100 else 4095
+                val value = fields[index]
+                val needsAdjustment = !value.isFinite() || value !in 0.0..max.toDouble() || value % 1.0 != 0.0
+                Text("$label: $value")
+                if (needsAdjustment) {
+                    Text("Giá trị cũ ngoài phạm vi hoặc không nguyên; hãy điều chỉnh trước khi gửi.", color = GranaryRed)
+                    TextButton(onClick = {
+                        val adjusted = if (value.isFinite()) value.coerceIn(0.0, max.toDouble()).roundToInt().toDouble() else 0.0
+                        fields = fields.toMutableList().also { it[index] = adjusted }
+                    }, enabled = !busy) { Text("Đặt $label về giá trị hợp lệ gần nhất") }
+                }
+                Slider(
+                    value = if (value.isFinite()) value.coerceIn(0.0, max.toDouble()).toFloat() else 0f,
+                    onValueChange = { newValue -> fields = fields.toMutableList().also { it[index] = newValue.roundToInt().toDouble() } },
+                    valueRange = 0f..max.toFloat(), steps = if (max == 4095) 0 else max - 1, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                )
+            }
+            val parsed = if (editable) AlertThresholds(fields[0], fields[1], fields[2], fields[3], fields[4].toInt(), fields[5].toInt()) else null
+            if (parsed?.valid() != true) Text("Nhiệt và ẩm 0..100, gas 0..4095; hồi phục phải nhỏ hơn cảnh báo.", color = GranaryRed)
+            Button(onClick = { if (parsed != null) { editing = false; onSave(parsed) } }, enabled = !busy && parsed?.valid() == true) { Text("Gửi ngưỡng") }
+        }
+    }
+}
+
+@Composable
+private fun FanMarginsCard(
+    current: FanMargins?, message: String?, busy: Boolean,
+    onRead: () -> Unit, onSave: (FanMargins) -> Unit,
+) {
+    var editing by remember(current) { mutableStateOf(false) }
+    var fields by remember(current) { mutableStateOf(List(4) { "" }) }
+    SectionCard {
+        Text("Biên điều khiển quạt", style = MaterialTheme.typography.titleMedium)
+        Text(message ?: "", style = MaterialTheme.typography.bodySmall)
+        if (current != null) Text("Ẩm tuyệt đối bật / duy trì: ${current.fanAhOnGm3} / ${current.fanAhKeepGm3} g/m³ • Làm mát bật / duy trì: ${current.fanCoolOnC} / ${current.fanCoolKeepC} °C")
+        Row {
+            TextButton(onClick = { editing = false; onRead() }, enabled = !busy) { Text("Đọc từ node (Ping)") }
+            TextButton(onClick = {
+                if (current != null) {
+                    fields = listOf(current.fanAhOnGm3, current.fanAhKeepGm3, current.fanCoolOnC, current.fanCoolKeepC).map { it.toString() }
+                    editing = true
+                }
+            }, enabled = !busy && current != null) { Text("Chỉnh sửa") }
+        }
+        if (editing && current != null) {
+            listOf("Ẩm tuyệt đối bật (g/m³)", "Ẩm tuyệt đối duy trì (g/m³)", "Làm mát bật (°C)", "Làm mát duy trì (°C)").forEachIndexed { index, label ->
+                OutlinedTextField(value = fields[index], onValueChange = { value ->
+                    fields = fields.toMutableList().also { it[index] = value }
+                }, label = { Text(label) }, enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+            val numbers = fields.map { it.toDoubleOrNull() }
+            val parsed = if (numbers.all { it != null }) FanMargins(numbers[0]!!, numbers[1]!!, numbers[2]!!, numbers[3]!!) else null
+            if (parsed?.valid() != true) Text("Giá trị hữu hạn 0..20; mức duy trì không vượt mức bật.", color = GranaryRed)
+            Button(onClick = { if (parsed != null) { editing = false; onSave(parsed) } }, enabled = !busy && parsed?.valid() == true) { Text("Gửi biên quạt") }
+        }
+    }
+}
+
+@Composable
 private fun IntervalConfigCard(
-    appliedIntervalSec: Int,
+    appliedIntervalSec: Int?,
     saving: Boolean,
     message: String?,
     success: Boolean,
@@ -763,7 +917,7 @@ private fun IntervalConfigCard(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "Đang áp dụng: ${appliedIntervalSec} giây (5–30s)",
+                        text = appliedIntervalSec?.let { "Đang áp dụng: $it giây (5–30s)" } ?: "Chu kỳ chưa xác định",
                         style = MaterialTheme.typography.labelSmall,
                         color = GranaryGreen,
                         fontWeight = FontWeight.SemiBold,
@@ -804,7 +958,7 @@ private fun IntervalConfigCard(
     }
 
     if (showDialog) {
-        var text by remember(appliedIntervalSec) { mutableStateOf(appliedIntervalSec.toString()) }
+        var text by remember(appliedIntervalSec) { mutableStateOf(appliedIntervalSec?.toString() ?: "") }
         var err by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showDialog = false },
