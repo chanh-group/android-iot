@@ -41,10 +41,12 @@ let alertSeq = 0;
 let fanMode: "auto" | "manual" = "auto";
 let fanOn = false;
 let fanStatus = "idle";
-let ledOn = true;
+let ledOn = false;
 let buzzerOn = false;
 let tempAlertActive = false;
 let humAlertActive = false;
+let gasAlertActive = false;
+let alarmSilenced = false;
 
 const calcAbsHumidity = (tC: number, rh: number): number => {
   const e = (rh / 100) * 6.112 * Math.exp((17.62 * tC) / (243.12 + tC));
@@ -157,7 +159,33 @@ const evaluateSample = () => {
     humAlertActive = false;
   }
 
-  buzzerOn = tempAlertActive || humAlertActive;
+  const gasRaw = scenario === "gas_high" ? 2150 : 680;
+  const gasWarmup = false;
+  if (!gasAlertActive && gasRaw >= 1800) {
+    gasAlertActive = true;
+    alarmSilenced = false;
+    alertSeq += 1;
+    client.publish(
+      topicAlerts,
+      JSON.stringify({
+        nodeId,
+        alertId: `${nodeId}-${bootId}-${alertSeq}`,
+        type: "gas_high",
+        severity: "warning",
+        metric: "gasRaw",
+        value: gasRaw,
+        threshold: 1800,
+        uptimeMs: uptimeMs(),
+      }),
+      { qos: 0, retain: false },
+    );
+  } else if (gasAlertActive && gasRaw <= 1200) {
+    gasAlertActive = false;
+  }
+
+  const anyAlert = tempAlertActive || humAlertActive || gasAlertActive;
+  buzzerOn = anyAlert && !alarmSilenced;
+  ledOn = buzzerOn;
 
   // Auto fan evaluation per PROTOCOL.md section 4.1
   if (fanMode === "auto") {
@@ -202,7 +230,10 @@ const evaluateSample = () => {
     fanStatus,
     ledOn,
     buzzerOn,
-    alertActive: tempAlertActive || humAlertActive,
+    alertActive: anyAlert,
+    gasRaw,
+    gasWarmup,
+    gasAlertActive,
     intervalSec,
   };
   if (outdoorTemperatureC !== null && outdoorHumidityPct !== null && outdoorAH !== null) {
@@ -264,7 +295,11 @@ client.on("message", (topic, raw) => {
       fanOn = data.on;
       fanStatus = fanOn ? "on_manual" : "off_manual";
     } else if (cmd === "setLed" && typeof data.on === "boolean") {
+      alarmSilenced = !data.on;
       ledOn = data.on;
+      buzzerOn = data.on;
+    } else if (cmd === "setAlertThresholds") {
+      ok = true;
     } else if (cmd === "ping") {
       ok = true;
     } else {
