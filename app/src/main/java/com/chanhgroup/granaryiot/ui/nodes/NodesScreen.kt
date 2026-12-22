@@ -1,5 +1,10 @@
 package com.chanhgroup.granaryiot.ui.nodes
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,8 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Air
-import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Warehouse
@@ -313,7 +318,7 @@ private fun NodeCard(
 ) {
     val latest = item.latestTelemetry
     val presence = item.presence
-    val isAlert = latest?.alertActive == true
+    val isAlarm = latest != null && (latest.alertActive || latest.buzzerOn || latest.ledOn)
 
     Card(
         modifier = Modifier
@@ -322,8 +327,8 @@ private fun NodeCard(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(
-            width = if (isAlert) 1.5.dp else 1.dp,
-            color = if (isAlert) GranaryRed.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant,
+            width = if (isAlarm) 1.5.dp else 1.dp,
+            color = if (isAlarm) GranaryRed.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
@@ -385,9 +390,9 @@ private fun NodeCard(
                     )
                 }
             } else {
-                if (latest.alertActive) {
+                if (isAlarm) {
                     AlertInlineTag(
-                        text = "Telemetry gần nhất báo có cảnh báo.",
+                        text = "Báo động đang kích hoạt: Đèn LED nhấp nháy & còi theo nhịp.",
                         color = GranaryRed,
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -460,20 +465,7 @@ private fun NodeCard(
                             active = latest.fanOn,
                             activeColor = GranaryGreen,
                         )
-                        ActuatorMiniChip(
-                            icon = Icons.Default.Lightbulb,
-                            label = if (latest.ledOn) "LED BẬT" else "LED TẮT",
-                            active = latest.ledOn,
-                            activeColor = GranaryAmber,
-                        )
-                        if (latest.buzzerOn) {
-                            ActuatorMiniChip(
-                                icon = Icons.Default.NotificationsActive,
-                                label = "Còi KÊU",
-                                active = true,
-                                activeColor = GranaryRed,
-                            )
-                        }
+                        BlinkingAlarmChip(active = isAlarm)
                     }
                     Surface(
                         shape = RoundedCornerShape(8.dp),
@@ -531,6 +523,58 @@ private fun SensorKpiTile(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BlinkingAlarmChip(active: Boolean) {
+    if (!active) {
+        ActuatorMiniChip(
+            icon = Icons.Default.NotificationsOff,
+            label = "Báo động TẮT",
+            active = false,
+            activeColor = GranarySlate,
+        )
+        return
+    }
+    val infiniteTransition = rememberInfiniteTransition(label = "alarm_pulse")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 480),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "alarm_alpha",
+    )
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = GranaryRed.copy(alpha = 0.14f + 0.14f * pulseAlpha),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(GranaryRed.copy(alpha = pulseAlpha)),
+            )
+            Icon(
+                imageVector = Icons.Default.NotificationsActive,
+                contentDescription = null,
+                tint = GranaryRed,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = "BÁO ĐỘNG",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = GranaryRed,
             )
         }
     }

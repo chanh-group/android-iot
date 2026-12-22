@@ -1,5 +1,10 @@
 package com.chanhgroup.granaryiot.ui.nodedetail
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -25,8 +30,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Air
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.NetworkPing
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
@@ -275,13 +281,14 @@ fun NodeDetailScreen(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            val isAlarmActive = latest.alertActive || latest.buzzerOn || latest.ledOn
                             InfoTag(
                                 text = "Quạt: ${fanStatusLabel(latest.fanStatus)}",
                                 color = if (latest.fanOn) GranaryGreen else GranarySlate,
                             )
                             InfoTag(
-                                text = "Còi: ${if (latest.buzzerOn) "KÊU" else "TẮT"}",
-                                color = if (latest.buzzerOn) GranaryRed else GranarySlate,
+                                text = if (isAlarmActive) "Báo động: NHẤP NHÁY & CÒI" else "Báo động: TẮT",
+                                color = if (isAlarmActive) GranaryRed else GranarySlate,
                             )
                             InfoTag(
                                 text = "Chu kỳ: ${latest.intervalSec}s",
@@ -292,10 +299,10 @@ fun NodeDetailScreen(
                                 color = GranarySlate,
                             )
                         }
-                        if (latest.alertActive) {
+                        if (latest.alertActive || latest.buzzerOn || latest.ledOn) {
                             Spacer(modifier = Modifier.height(8.dp))
                             InlineBanner(
-                                text = "Telemetry cuối báo có cảnh báo (có thể đã cũ).",
+                                text = "Báo động đang kích hoạt: Đèn LED nhấp nháy & còi theo nhịp (theo telemetry gần nhất).",
                                 color = GranaryRed,
                             )
                         }
@@ -433,20 +440,25 @@ fun NodeDetailScreen(
                 }
             }
 
-            // Actuator Control Card (Fan Auto/Manual + LED + Ping)
+            // Actuator Control Card (Fan Auto/Manual + Unified Blinking Alarm Silence + Ping)
             item {
+                val resolvedLedOn = if (state.ledUncertain) null else state.acknowledgedLedOn ?: state.latest?.ledOn
+                val resolvedAlarmOn = when {
+                    state.latest?.alertActive == true || state.latest?.buzzerOn == true -> true
+                    resolvedLedOn != null -> resolvedLedOn
+                    else -> null
+                }
                 ControlCard(
                     currentMode = if (state.fanUncertain) null else state.acknowledgedFan?.fanMode ?: state.latest?.fanMode,
                     currentFanOn = if (state.fanUncertain) null else state.acknowledgedFan?.fanOn ?: state.latest?.fanOn,
                     currentFanStatus = if (state.fanUncertain) null else state.acknowledgedFan?.fanStatus ?: state.latest?.fanStatus,
-                    currentLedOn = if (state.ledUncertain) null else state.acknowledgedLedOn ?: state.latest?.ledOn,
+                    alarmActive = resolvedAlarmOn,
                     inFlight = state.commandInFlight || state.savingConfig,
-
                     message = state.commandMessage,
                     success = state.commandSuccess,
                     onSetFanAuto = viewModel::sendFanAuto,
                     onSetFanManual = viewModel::sendFanManual,
-                    onSetLed = viewModel::sendLed,
+                    onSetAlarm = viewModel::sendLed,
                     onPing = viewModel::sendPing,
                 )
             }
@@ -566,13 +578,13 @@ private fun ControlCard(
     currentMode: String?,
     currentFanOn: Boolean?,
     currentFanStatus: String?,
-    currentLedOn: Boolean?,
+    alarmActive: Boolean?,
     inFlight: Boolean,
     message: String?,
     success: Boolean,
     onSetFanAuto: () -> Unit,
     onSetFanManual: (Boolean) -> Unit,
-    onSetLed: (Boolean) -> Unit,
+    onSetAlarm: (Boolean) -> Unit,
     onPing: () -> Unit,
 ) {
     val isAuto = currentMode.equals("auto", ignoreCase = true)
@@ -584,7 +596,7 @@ private fun ControlCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Điều khiển Quạt & Đèn LED",
+                text = "Điều khiển Quạt & Báo động",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
@@ -643,15 +655,11 @@ private fun ControlCard(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        ActuatorControlRow(
-            icon = Icons.Default.Lightbulb,
-            title = "Đèn LED trạng thái",
-            subtitle = when (currentLedOn) { true -> "BẬT (trạng thái gần nhất)"; false -> "TẮT (trạng thái gần nhất)"; null -> "Chưa biết trạng thái" },
-            isOn = currentLedOn == true,
-            activeColor = GranaryAmber,
+        AlarmControlRow(
+            alarmActive = alarmActive,
             enabled = !inFlight,
-            onTurnOn = { onSetLed(true) },
-            onTurnOff = { onSetLed(false) },
+            onSilenceAlarm = { onSetAlarm(false) },
+            onTriggerAlarm = { onSetAlarm(true) },
         )
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -673,6 +681,121 @@ private fun ControlCard(
             message?.let { msg ->
                 Spacer(modifier = Modifier.height(10.dp))
                 InlineBanner(text = msg, color = if (success) GranaryGreen else GranaryRed)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlarmControlRow(
+    alarmActive: Boolean?,
+    enabled: Boolean,
+    onSilenceAlarm: () -> Unit,
+    onTriggerAlarm: () -> Unit,
+) {
+    val isSignaling = alarmActive == true
+    val infiniteTransition = rememberInfiniteTransition(label = "detail_alarm_led")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 480),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "detail_alarm_alpha",
+    )
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (isSignaling) GranaryRed.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerLow,
+        border = if (isSignaling) BorderStroke(1.dp, GranaryRed.copy(alpha = 0.35f)) else null,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isSignaling) {
+                                GranaryRed.copy(alpha = 0.12f + 0.18f * pulseAlpha)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (isSignaling) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
+                        contentDescription = null,
+                        tint = if (isSignaling) GranaryRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Báo động (LED nhấp nháy & Còi)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (isSignaling) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(GranaryRed.copy(alpha = pulseAlpha)),
+                            )
+                        }
+                    }
+                    Text(
+                        text = when (alarmActive) {
+                            true -> "Đèn nhấp nháy & còi kêu theo nhịp"
+                            false -> "Đang tắt (trạng thái gần nhất)"
+                            null -> "Chưa rõ trạng thái báo động"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSignaling) GranaryRed else GranarySlate,
+                        fontWeight = if (isSignaling) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onSilenceAlarm,
+                    enabled = enabled,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isSignaling) GranaryRed else MaterialTheme.colorScheme.primary,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1.4f),
+                ) {
+                    Icon(Icons.Default.NotificationsOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("  Tắt báo động", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onTriggerAlarm,
+                    enabled = enabled,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Text(" Thử còi", style = MaterialTheme.typography.labelMedium)
+                }
             }
         }
     }
