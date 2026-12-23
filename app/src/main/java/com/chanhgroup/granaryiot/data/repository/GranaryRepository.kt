@@ -40,6 +40,7 @@ interface GranaryRepository {
     suspend fun sendSetFanModeManual(nodeId: String, on: Boolean): CommandRecordDto
     suspend fun sendSetFan(nodeId: String, on: Boolean): CommandRecordDto
     suspend fun sendSetLed(nodeId: String, on: Boolean): CommandRecordDto
+    suspend fun sendSilenceAlarm(nodeId: String): CommandRecordDto = sendSetLed(nodeId, false)
     suspend fun sendFanMargins(nodeId: String, margins: FanMargins): CommandRecordDto
     suspend fun sendThresholds(nodeId: String, thresholds: AlertThresholds): CommandRecordDto
     suspend fun fetchCommand(nodeId: String, requestId: String): CommandRecordDto
@@ -131,6 +132,9 @@ class DefaultGranaryRepository(
 
     override suspend fun sendSetLed(nodeId: String, on: Boolean): CommandRecordDto =
         apiClient.sendSetLed(nodeId, on)
+
+    override suspend fun sendSilenceAlarm(nodeId: String): CommandRecordDto =
+        apiClient.sendSilenceAlarm(nodeId)
 
     override suspend fun sendFanMargins(nodeId: String, margins: FanMargins): CommandRecordDto =
         apiClient.sendFanMargins(nodeId, margins)

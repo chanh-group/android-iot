@@ -77,6 +77,7 @@ data class TelemetryDto(
     val gasRaw: Int? = null,
     val gasWarmup: Boolean? = null,
     val gasAlertActive: Boolean? = null,
+    val alarmSilenced: Boolean? = null,
 )
 
 @Serializable
@@ -139,6 +140,11 @@ data class SetLedRequest(
 )
 
 @Serializable
+data class SilenceAlarmRequest(
+    val cmd: String = "silenceAlarm",
+)
+
+@Serializable
 data class PingCommandRequest(
     val cmd: String = "ping",
 )
@@ -190,6 +196,9 @@ data class CommandStateDto(
     val fanAhKeepGm3: Double? = null,
     val fanCoolOnC: Double? = null,
     val fanCoolKeepC: Double? = null,
+    val buzzerOn: Boolean? = null,
+    val alertActive: Boolean? = null,
+    val alarmSilenced: Boolean? = null,
 ) {
     fun fanMargins(): FanMargins? {
         return FanMargins(fanAhOnGm3 ?: return null, fanAhKeepGm3 ?: return null,

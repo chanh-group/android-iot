@@ -67,6 +67,8 @@ data class NodeDetailUiState(
     val ledResponseAt: Instant? = null,
     val ledUncertain: Boolean = false,
     val ledUncertaintyBaseline: Instant? = null,
+    val acknowledgedAlarmSilenced: Boolean? = null,
+    val alarmResponseAt: Instant? = null,
     val fanMargins: FanMargins? = null,
     val fanMarginsMessage: String? = "Chưa biết biên quạt; đọc từ node trước khi chỉnh sửa.",
     val thresholds: AlertThresholds? = null,
@@ -262,6 +264,12 @@ class NodeDetailViewModel(
                         Instant.parse(live.receivedAt).isAfter(state.ledResponseAt)) null else state.ledResponseAt,
                     ledUncertain = state.ledUncertain && (live == null ||
                         (state.ledUncertaintyBaseline != null && !Instant.parse(live.receivedAt).isAfter(state.ledUncertaintyBaseline))),
+                    acknowledgedAlarmSilenced = if (live != null && state.alarmResponseAt != null &&
+                        Instant.parse(live.receivedAt).isAfter(state.alarmResponseAt) &&
+                        (live.alarmSilenced != null || !live.alertActive)) null else state.acknowledgedAlarmSilenced,
+                    alarmResponseAt = if (live != null && state.alarmResponseAt != null &&
+                        Instant.parse(live.receivedAt).isAfter(state.alarmResponseAt) &&
+                        (live.alarmSilenced != null || !live.alertActive)) null else state.alarmResponseAt,
                     acknowledgedFan = if (live != null && state.fanResponseAt != null && Instant.parse(live.receivedAt).isAfter(state.fanResponseAt)) null else state.acknowledgedFan,
                     fanResponseAt = if (live != null && state.fanResponseAt != null && Instant.parse(live.receivedAt).isAfter(state.fanResponseAt)) null else state.fanResponseAt,
                     fanUncertain = state.fanUncertain && (live == null || (state.fanUncertaintyBaseline != null && !Instant.parse(live.receivedAt).isAfter(state.fanUncertaintyBaseline))),
@@ -344,6 +352,8 @@ class NodeDetailViewModel(
 
     fun sendLed(on: Boolean) = acknowledgedCommand("setLed", false) { repository.sendSetLed(nodeId, on) }
 
+    fun silenceAlarm() = acknowledgedCommand("silenceAlarm", false) { repository.sendSilenceAlarm(nodeId) }
+
     fun sendPing() = acknowledgedCommand("ping", true) { repository.sendPing(nodeId) }
 
     fun updateFanMargins(values: FanMargins) {
@@ -414,6 +424,7 @@ class NodeDetailViewModel(
                     cmd == "setFanMargins" && !marginsMatch -> "ACK báo biên quạt khác giá trị yêu cầu."
                     thresholdOperation && returnedThresholds == null -> "ACK thành công nhưng firmware không báo đủ ngưỡng; trạng thái không rõ."
                     !thresholdsMatch -> "ACK báo ngưỡng khác giá trị yêu cầu."
+                    cmd == "silenceAlarm" -> "Node đã xác nhận tắt còi & đèn báo động."
                     else -> "Node đã xác nhận lệnh $cmd."
                 }
                 val responseAt = result?.respondedAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
@@ -453,6 +464,8 @@ class NodeDetailViewModel(
                         ledResponseAt = when { uncertain -> null; useLedAck -> ledAt; else -> state.ledResponseAt },
                         ledUncertain = when { uncertain -> true; useLedAck || (cmd == "setLed" && applied && responseAt != null && latestAt != null && latestAt.isAfter(responseAt)) -> false; else -> state.ledUncertain },
                         ledUncertaintyBaseline = if (uncertain) latestAt ?: commandStartedAt else state.ledUncertaintyBaseline,
+                        acknowledgedAlarmSilenced = if (applied && ack?.state?.alarmSilenced != null) ack.state.alarmSilenced else if (applied && cmd == "silenceAlarm") true else state.acknowledgedAlarmSilenced,
+                        alarmResponseAt = if (applied && (cmd == "silenceAlarm" || ack?.state?.alarmSilenced != null)) responseAt else state.alarmResponseAt,
                         thresholds = if (thresholdOperation) { if (applied) ack?.state?.thresholds() else null } else state.thresholds,
                         thresholdMessage = if (thresholdOperation) message else state.thresholdMessage)
                 }

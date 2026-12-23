@@ -16,6 +16,7 @@ import com.chanhgroup.granaryiot.data.model.SetFanModeAutoRequest
 import com.chanhgroup.granaryiot.data.model.SetFanModeManualRequest
 import com.chanhgroup.granaryiot.data.model.SetFanRequest
 import com.chanhgroup.granaryiot.data.model.SetLedRequest
+import com.chanhgroup.granaryiot.data.model.SilenceAlarmRequest
 import com.chanhgroup.granaryiot.data.model.TelemetryDto
 import com.chanhgroup.granaryiot.data.model.UpdateIntervalConfigRequest
 import com.chanhgroup.granaryiot.data.model.UserDto
@@ -133,6 +134,9 @@ class GranaryApiClient(
 
     suspend fun sendSetLed(nodeId: String, on: Boolean): CommandRecordDto =
         postCommand(nodeId, json.encodeToString(SetLedRequest(on = on)))
+
+    suspend fun sendSilenceAlarm(nodeId: String): CommandRecordDto =
+        postCommand(nodeId, json.encodeToString(SilenceAlarmRequest()))
 
     suspend fun sendFanMargins(nodeId: String, margins: FanMargins): CommandRecordDto =
         postCommand(nodeId, json.encodeToString(margins))

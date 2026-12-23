@@ -205,14 +205,14 @@ fun NodeDetailScreen(
                                 icon = Icons.Default.Thermostat,
                                 label = "Nhiệt độ kho",
                                 value = "${"%.1f".format(latest.temperatureC)}°C",
-                                accent = if (latest.temperatureC >= 35.0) GranaryRed else SensorTempColor,
+                                accent = if (latest.temperatureC >= (state.thresholds?.tempHighC ?: 35.0)) GranaryRed else SensorTempColor,
                                 modifier = Modifier.weight(1f),
                             )
                             DetailKpiTile(
                                 icon = Icons.Default.WaterDrop,
                                 label = "Độ ẩm kho",
                                 value = "${"%.1f".format(latest.humidityPct)}%",
-                                accent = if (latest.humidityPct >= 75.0) GranaryRed else SensorHumidityColor,
+                                accent = if (latest.humidityPct >= (state.thresholds?.humidityHighPct ?: 75.0)) GranaryRed else SensorHumidityColor,
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -281,14 +281,23 @@ fun NodeDetailScreen(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            val isAlarmActive = latest.alertActive || latest.buzzerOn || latest.ledOn
+                            val isAlarmSilenced = state.acknowledgedAlarmSilenced ?: (latest.alarmSilenced == true)
+                            val isAlarmSounding = (latest.alertActive && !isAlarmSilenced) || latest.buzzerOn || latest.ledOn
                             InfoTag(
                                 text = "Quạt: ${fanStatusLabel(latest.fanStatus)}",
                                 color = if (latest.fanOn) GranaryGreen else GranarySlate,
                             )
                             InfoTag(
-                                text = if (isAlarmActive) "Báo động: NHẤP NHÁY & CÒI" else "Báo động: TẮT",
-                                color = if (isAlarmActive) GranaryRed else GranarySlate,
+                                text = when {
+                                    isAlarmSounding -> "Báo động: NHẤP NHÁY & CÒI"
+                                    latest.alertActive && isAlarmSilenced -> "Báo động: ĐÃ TẮT TIẾNG"
+                                    else -> "Báo động: TẮT"
+                                },
+                                color = when {
+                                    isAlarmSounding -> GranaryRed
+                                    latest.alertActive && isAlarmSilenced -> GranaryAmber
+                                    else -> GranarySlate
+                                },
                             )
                             InfoTag(
                                 text = "Chu kỳ: ${latest.intervalSec}s",
@@ -299,11 +308,19 @@ fun NodeDetailScreen(
                                 color = GranarySlate,
                             )
                         }
-                        if (latest.alertActive || latest.buzzerOn || latest.ledOn) {
+                        val isAlarmSilencedBanner = state.acknowledgedAlarmSilenced ?: (latest.alarmSilenced == true)
+                        val isAlarmSoundingBanner = (latest.alertActive && !isAlarmSilencedBanner) || latest.buzzerOn || latest.ledOn
+                        if (isAlarmSoundingBanner) {
                             Spacer(modifier = Modifier.height(8.dp))
                             InlineBanner(
                                 text = "Báo động đang kích hoạt: Đèn LED nhấp nháy & còi theo nhịp (theo telemetry gần nhất).",
                                 color = GranaryRed,
+                            )
+                        } else if (latest.alertActive && isAlarmSilencedBanner) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            InlineBanner(
+                                text = "Đã tắt tiếng báo động, nhưng chỉ số môi trường vẫn đang vượt ngưỡng.",
+                                color = GranaryAmber,
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
@@ -442,23 +459,25 @@ fun NodeDetailScreen(
 
             // Actuator Control Card (Fan Auto/Manual + Unified Blinking Alarm Silence + Ping)
             item {
-                val resolvedLedOn = if (state.ledUncertain) null else state.acknowledgedLedOn ?: state.latest?.ledOn
+                val latest = state.latest
+                val isAlarmSilenced = state.acknowledgedAlarmSilenced ?: (latest?.alarmSilenced == true)
                 val resolvedAlarmOn = when {
-                    state.latest?.alertActive == true || state.latest?.buzzerOn == true -> true
-                    resolvedLedOn != null -> resolvedLedOn
-                    else -> null
+                    latest == null -> null
+                    (latest.alertActive && !isAlarmSilenced) || latest.buzzerOn || latest.ledOn -> true
+                    else -> false
                 }
                 ControlCard(
-                    currentMode = if (state.fanUncertain) null else state.acknowledgedFan?.fanMode ?: state.latest?.fanMode,
-                    currentFanOn = if (state.fanUncertain) null else state.acknowledgedFan?.fanOn ?: state.latest?.fanOn,
-                    currentFanStatus = if (state.fanUncertain) null else state.acknowledgedFan?.fanStatus ?: state.latest?.fanStatus,
+                    currentMode = if (state.fanUncertain) null else state.acknowledgedFan?.fanMode ?: latest?.fanMode,
+                    currentFanOn = if (state.fanUncertain) null else state.acknowledgedFan?.fanOn ?: latest?.fanOn,
+                    currentFanStatus = if (state.fanUncertain) null else state.acknowledgedFan?.fanStatus ?: latest?.fanStatus,
                     alarmActive = resolvedAlarmOn,
+                    alarmSilenced = isAlarmSilenced && latest?.alertActive == true,
                     inFlight = state.commandInFlight || state.savingConfig,
                     message = state.commandMessage,
                     success = state.commandSuccess,
                     onSetFanAuto = viewModel::sendFanAuto,
                     onSetFanManual = viewModel::sendFanManual,
-                    onSetAlarm = viewModel::sendLed,
+                    onSilenceAlarm = viewModel::silenceAlarm,
                     onPing = viewModel::sendPing,
                 )
             }
@@ -579,12 +598,13 @@ private fun ControlCard(
     currentFanOn: Boolean?,
     currentFanStatus: String?,
     alarmActive: Boolean?,
+    alarmSilenced: Boolean,
     inFlight: Boolean,
     message: String?,
     success: Boolean,
     onSetFanAuto: () -> Unit,
     onSetFanManual: (Boolean) -> Unit,
-    onSetAlarm: (Boolean) -> Unit,
+    onSilenceAlarm: () -> Unit,
     onPing: () -> Unit,
 ) {
     val isAuto = currentMode.equals("auto", ignoreCase = true)
@@ -657,9 +677,9 @@ private fun ControlCard(
 
         AlarmControlRow(
             alarmActive = alarmActive,
+            alarmSilenced = alarmSilenced,
             enabled = !inFlight,
-            onSilenceAlarm = { onSetAlarm(false) },
-            onTriggerAlarm = { onSetAlarm(true) },
+            onSilenceAlarm = onSilenceAlarm,
         )
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -689,9 +709,9 @@ private fun ControlCard(
 @Composable
 private fun AlarmControlRow(
     alarmActive: Boolean?,
+    alarmSilenced: Boolean,
     enabled: Boolean,
     onSilenceAlarm: () -> Unit,
-    onTriggerAlarm: () -> Unit,
 ) {
     val isSignaling = alarmActive == true
     val infiniteTransition = rememberInfiniteTransition(label = "detail_alarm_led")
@@ -707,8 +727,16 @@ private fun AlarmControlRow(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = if (isSignaling) GranaryRed.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceContainerLow,
-        border = if (isSignaling) BorderStroke(1.dp, GranaryRed.copy(alpha = 0.35f)) else null,
+        color = when {
+            isSignaling -> GranaryRed.copy(alpha = 0.08f)
+            alarmSilenced -> GranaryAmber.copy(alpha = 0.08f)
+            else -> MaterialTheme.colorScheme.surfaceContainerLow
+        },
+        border = when {
+            isSignaling -> BorderStroke(1.dp, GranaryRed.copy(alpha = 0.35f))
+            alarmSilenced -> BorderStroke(1.dp, GranaryAmber.copy(alpha = 0.35f))
+            else -> null
+        },
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -732,7 +760,7 @@ private fun AlarmControlRow(
                     Icon(
                         imageVector = if (isSignaling) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff,
                         contentDescription = null,
-                        tint = if (isSignaling) GranaryRed else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (isSignaling) GranaryRed else if (alarmSilenced) GranaryAmber else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -757,45 +785,35 @@ private fun AlarmControlRow(
                         }
                     }
                     Text(
-                        text = when (alarmActive) {
-                            true -> "Đèn nhấp nháy & còi kêu theo nhịp"
-                            false -> "Đang tắt (trạng thái gần nhất)"
-                            null -> "Chưa rõ trạng thái báo động"
+                        text = when {
+                            isSignaling -> "Đèn nhấp nháy & còi kêu theo nhịp"
+                            alarmSilenced -> "Đã tắt tiếng (cảnh báo vẫn còn)"
+                            alarmActive == false -> "Đang tắt • An toàn"
+                            else -> "Chưa rõ trạng thái báo động"
                         },
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (isSignaling) GranaryRed else GranarySlate,
-                        fontWeight = if (isSignaling) FontWeight.SemiBold else FontWeight.Normal,
+                        color = when {
+                            isSignaling -> GranaryRed
+                            alarmSilenced -> GranaryAmber
+                            else -> GranarySlate
+                        },
+                        fontWeight = if (isSignaling || alarmSilenced) FontWeight.SemiBold else FontWeight.Normal,
                     )
                 }
             }
             Spacer(modifier = Modifier.height(10.dp))
-            Row(
+            Button(
+                onClick = onSilenceAlarm,
+                enabled = enabled,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isSignaling) GranaryRed else MaterialTheme.colorScheme.primary,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(
-                    onClick = onSilenceAlarm,
-                    enabled = enabled,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isSignaling) GranaryRed else MaterialTheme.colorScheme.primary,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1.4f),
-                ) {
-                    Icon(Icons.Default.NotificationsOff, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("  Tắt báo động", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = onTriggerAlarm,
-                    enabled = enabled,
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Text(" Thử còi", style = MaterialTheme.typography.labelMedium)
-                }
+                Icon(Icons.Default.NotificationsOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text("  Tắt báo động", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
         }
     }
